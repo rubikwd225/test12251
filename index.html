@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>チケット管理</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>チケット管理</h1>
+      </div>
+      <div class="row-gap">
+        <button id="btn-reload-page" class="btn-ghost" type="button">更新</button>
+        <button id="btn-back-role" class="btn-ghost hidden" type="button">戻る</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner idle">通知なし</div>
+
+    <!-- ロール選択 -->
+    <section id="view-role" class="view active">
+      <div class="role-list">
+        <button class="role-btn" data-role="reception" type="button">
+          <span class="role-name">受付</span>
+        </button>
+        <button class="role-btn" data-role="entry" type="button">
+          <span class="role-name">入場</span>
+        </button>
+        <button class="role-btn" data-role="reentry" type="button">
+          <span class="role-name">再入場許可</span>
+        </button>
+        <button class="role-btn" data-role="admin" type="button">
+          <span class="role-name">管理者</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 管理者タブ -->
+    <section id="view-admin" class="view">
+      <div id="admin-lock-box" class="section">
+        <div class="sec-label">管理者認証</div>
+        <p class="muted">管理者パスワードを入力してください。</p>
+        <div class="row-gap mt-sm">
+          <input
+            id="admin-pass-input"
+            class="input"
+            type="password"
+            inputmode="text"
+            autocomplete="off"
+            placeholder="パスワード"
+          />
+          <button id="btn-admin-unlock" class="btn-primary" type="button">解除</button>
+        </div>
+      </div>
+
+      <div id="admin-main-box" class="hidden">
+        <div class="mode-switch" style="grid-template-columns: repeat(4, 1fr);">
+          <button class="mode-btn active" data-admin-tab="manage" type="button">管理</button>
+          <button class="mode-btn" data-admin-tab="slots" type="button">枠制御</button>
+          <button class="mode-btn" data-admin-tab="stats" type="button">集計</button>
+          <button class="mode-btn" data-admin-tab="invite" type="button">招待券</button>
+        </div>
+
+        <!-- グループ枠制御 -->
+        <div id="admin-tab-slots" class="admin-pane hidden">
+          <div class="row-between">
+            <span class="sec-label">グループ枠制御</span>
+            <div class="row-gap">
+              <button id="btn-slot-d1" class="btn-ghost active" type="button">1日目</button>
+              <button id="btn-slot-d2" class="btn-ghost" type="button">2日目</button>
+            </div>
+          </div>
+          <ul id="admin-slot-list" class="plain-list"></ul>
+        </div>
+
+        <!-- 集計 -->
+        <div id="admin-tab-stats" class="admin-pane hidden">
+          <div class="row-between">
+            <span class="sec-label">入場集計</span>
+            <button id="btn-refresh-stats" class="btn-ghost" type="button">更新</button>
+          </div>
+          <div class="stats-row">
+            <div class="stat-item">
+              <span class="stat-lbl">入場人数</span>
+              <span id="stat-used" class="stat-val">0</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-lbl">入場グループ数</span>
+              <span id="stat-groups" class="stat-val">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- カメラ（html5-qrcode・正方形枠） -->
+    <section id="scanner-section" class="section hidden">
+      <div class="row-between">
+        <span class="sec-label">QRスキャン</span>
+        <span id="cam-status" class="cam-badge">起動中...</span>
+      </div>
+      <div id="qr-reader" class="qr-reader"></div>
+    </section>
+
+    <!-- カメラ直下：作業操作 -->
+    <section id="view-work" class="view">
+      <div class="section">
+        <div class="row-between">
+          <span id="work-title" class="sec-label">作業</span>
+          <button id="btn-clear-work" class="btn-ghost btn-sm" type="button">クリア</button>
+        </div>
+        <div id="work-meta" class="muted"></div>
+        <ul id="work-list" class="plain-list"></ul>
+
+        <!-- 通常スライド確定 -->
+        <div id="main-slide-wrap" class="slide-wrap mt">
+          <div id="slide-track" class="slide-track slide-track-entry">
+            <span id="slide-label" class="slide-label">スライドして確定</span>
+            <div id="slide-thumb" class="slide-thumb">→</div>
+          </div>
+        </div>
+
+        <!-- 紛失対応スライド確定 -->
+        <div id="lost-panel" class="lost-panel mt hidden">
+          <div id="lost-info" class="lost-title">人数不足（紛失対応）</div>
+          <div id="lost-member-checks" class="lost-checks"></div>
+          <div class="slide-wrap mt-sm">
+            <div id="lost-slide-track" class="slide-track lost-track">
+              <span id="lost-slide-label" class="slide-label">紛失対応スライド</span>
+              <div id="lost-slide-thumb" class="slide-thumb">→</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- カメラ直下：管理者（管理 / 招待券）QR操作 -->
+    <section id="admin-qr-panel" class="section hidden">
+      <div id="admin-qr-manage">
+        <div class="row-right">
+          <button id="btn-cancel-manage" class="btn-ghost btn-sm" type="button">クリア</button>
+        </div>
+
+        <div id="admin-ticket-detail" class="detail-box">QRを読み込んでください</div>
+        <ul id="admin-history-list" class="plain-list history-list"></ul>
+
+        <!-- 戻す対象選択 -->
+        <div id="revert-scope-box" class="revert-scope-box mt-sm hidden">
+          <div class="revert-scope-title">受付前に戻す範囲を選択</div>
+          <div class="row-gap">
+            <button id="btn-revert-single" class="btn-ghost active" type="button">このチケットのみ戻す</button>
+            <button id="btn-revert-group" class="btn-ghost" type="button">グループ全員を戻す</button>
+          </div>
+        </div>
+
+        <!-- 組み込み先表示 -->
+        <div id="admin-merge-info" class="muted mt-sm"></div>
+
+        <!-- 共通スライドバー -->
+        <div id="admin-slide-wrap" class="slide-wrap mt hidden">
+          <div id="admin-slide-track" class="slide-track">
+            <span id="admin-slide-label" class="slide-label">スライドして確定</span>
+            <div id="admin-slide-thumb" class="slide-thumb">→</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="admin-qr-invite" class="hidden">
+        <div class="invite-toolbar mt-sm">
+          <span class="invite-lbl">対象</span>
+          <select id="invite-slot-select" class="invite-select" aria-label="招待券の対象枠"></select>
+          <button id="btn-clear-invite" class="btn-ghost btn-sm" type="button">クリア</button>
+        </div>
+        <div id="admin-invite-info" class="detail-box invite-status-text">招待券QRを読み込んでください</div>
+        <ul id="admin-invite-list" class="plain-list"></ul>
+        <div class="slide-wrap mt">
+          <div id="invite-slide-track" class="slide-track slide-track-entry">
+            <span id="invite-slide-label" class="slide-label">スライドして招待券確定</span>
+            <div id="invite-slide-thumb" class="slide-thumb">→</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
