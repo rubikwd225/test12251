@@ -45,7 +45,7 @@ let mergeTargetGroup = null;
 
 // 管理者「招待券」状態
 let inviteItems = [];
-let inviteSlotCode = null;
+let inviteSlotCode = "D3_DAY3";
 
 const scanAudio = new Audio("./scansound.mp3");
 scanAudio.preload = "auto";
@@ -428,7 +428,6 @@ function releaseWorkMemory() {
   currentGroupDoc = null;
 
   inviteItems.length = 0;
-  inviteSlotCode = null;
 
   lastScanId = "";
   lastScanAt = 0;
@@ -1321,69 +1320,28 @@ async function fetchAndRenderStatsOnce() {
 }
 
 // 管理者 - 招待券
-function removeTargetWrapperBox(selectEl) {
-  if (!selectEl) return;
-  selectEl.classList.remove("invite-select");
-  selectEl.classList.add("invite-select");
-
-  const toolbar = selectEl.closest(".invite-toolbar");
-  if (toolbar) toolbar.replaceWith(selectEl);
-
-  const host = selectEl.closest("table, tr, td, th, fieldset");
-  if (host && /対象/.test(host.textContent || "")) {
-    if (host.tagName === "TABLE") {
-      host.replaceWith(selectEl);
-      return;
-    }
-    if (host.tagName === "TD" || host.tagName === "TH") {
-      const table = host.closest("table");
-      if (table) table.replaceWith(selectEl);
-      else host.replaceWith(selectEl);
-      return;
-    }
-  }
-
-  let prev = selectEl.previousElementSibling;
-  while (prev) {
-    const before = prev.previousElementSibling;
-    if (/対象/.test(prev.textContent || "")) prev.remove();
-    prev = before;
-  }
-}
-
 function layoutInviteControls() {
   const select = document.getElementById("invite-slot-select");
-  const infoEl = document.getElementById("admin-invite-info");
-  const listEl = document.getElementById("admin-invite-list");
-  const clearBtn = document.getElementById("btn-clear-invite");
-
-  if (select) removeTargetWrapperBox(select);
-  if (infoEl) infoEl.classList.add("invite-status-text");
-
-  let topRow = document.getElementById("admin-invite-top-row");
-  if (!topRow && clearBtn) {
-    topRow = document.createElement("div");
-    topRow.id = "admin-invite-top-row";
-    topRow.className = "invite-top-row";
+  if (select) {
+    select.classList.add("invite-select");
   }
-
-  if (clearBtn && topRow && infoEl && infoEl.parentElement) {
-    if (clearBtn.parentElement !== topRow) topRow.appendChild(clearBtn);
-    infoEl.parentElement.insertBefore(topRow, infoEl);
-    if (listEl && listEl.parentElement === infoEl.parentElement) {
-      infoEl.insertAdjacentElement("afterend", listEl);
-    }
+  const infoEl = document.getElementById("admin-invite-info");
+  if (infoEl) {
+    infoEl.classList.add("invite-status-text");
   }
 }
 
 function populateInviteSlotSelect() {
   const select = document.getElementById("invite-slot-select");
   if (!select) return;
+
   const options = [
     { slotCode: "D3_DAY3", label: "3日目（何枚でも）" },
     ...DAY1_SLOTS,
     ...DAY2_SLOTS,
   ];
+
+  const prevValue = inviteSlotCode || select.value || "D3_DAY3";
   select.innerHTML = "";
   for (const s of options) {
     const opt = document.createElement("option");
@@ -1391,8 +1349,11 @@ function populateInviteSlotSelect() {
     opt.textContent = s.label;
     select.appendChild(opt);
   }
-  if (!inviteSlotCode) inviteSlotCode = "D3_DAY3";
-  select.value = inviteSlotCode;
+
+  const exists = options.some((o) => o.slotCode === prevValue);
+  const nextValue = exists ? prevValue : "D3_DAY3";
+  inviteSlotCode = nextValue;
+  select.value = nextValue;
   layoutInviteControls();
 }
 
@@ -1403,13 +1364,15 @@ function renderInviteUI() {
   if (listEl) listEl.innerHTML = "";
   if (!el) return;
 
+  const activeSlot = select?.value || inviteSlotCode || "D3_DAY3";
+  inviteSlotCode = activeSlot;
+
   if (inviteItems.length === 0) {
-    el.textContent = "招待券QRを読み込んでください";
+    el.textContent = `対象: ${formatSlotLabel(activeSlot)} / 招待券QRを読み込んでください`;
     layoutInviteControls();
     return;
   }
 
-  const activeSlot = inviteSlotCode || (select ? select.value : "D3_DAY3");
   if (activeSlot === "D3_DAY3") {
     el.textContent = `3日目招待券: ${inviteItems.length}枚（何枚でも可）`;
   } else {
@@ -1437,38 +1400,23 @@ async function onAdminInviteScan(ticketId, data) {
   if (inviteItems.some((x) => x.ticketId === ticketId)) return;
 
   const select = document.getElementById("invite-slot-select");
-  const selectedMode = inviteSlotCode || (select ? select.value : "D3_DAY3");
-  const isDay3 = selectedMode === "D3_DAY3" || data.slotCode === "D3_DAY3";
+  const selectedSlot = select?.value || inviteSlotCode || "D3_DAY3";
+  inviteSlotCode = selectedSlot;
 
-  if (isDay3) {
-    if (selectedMode !== "D3_DAY3" && data.slotCode === "D3_DAY3") {
-      throw new Error("対象枠を「3日目」に切り替えてから読み込んでください。");
-    }
-    if (data.slotCode && data.slotCode !== "D3_DAY3") {
-      throw new Error("3日目以外の招待券です。");
-    }
-    inviteSlotCode = "D3_DAY3";
-    if (select) select.value = "D3_DAY3";
+  if (selectedSlot === "D3_DAY3") {
     inviteItems.push({ ticketId, data });
     renderInviteUI();
     setBanner("ok", `3日目招待券を${inviteItems.length}枚目追加しました`);
     return;
   }
 
-  if (inviteItems.some((x) => x.data.slotCode === "D3_DAY3")) {
-    throw new Error("3日目の招待券と1・2日目の招待券は一緒に登録できません。");
-  }
   if (inviteItems.length >= 4) {
     throw new Error("1・2日目の招待券は最大4人までです。");
   }
-  if (data.slotCode && data.slotCode !== selectedMode) {
-    throw new Error(`選択中の枠（${formatSlotLabel(selectedMode)}）と一致しません。`);
-  }
 
-  inviteSlotCode = selectedMode;
   inviteItems.push({ ticketId, data });
   renderInviteUI();
-  setBanner("ok", `${formatSlotLabel(selectedMode)} に${inviteItems.length}人目を追加しました`);
+  setBanner("ok", `${formatSlotLabel(selectedSlot)} に${inviteItems.length}人目を追加しました`);
 }
 
 async function commitInvite() {
@@ -1477,7 +1425,7 @@ async function commitInvite() {
   }
   const count = inviteItems.length;
   const select = document.getElementById("invite-slot-select");
-  const targetSlotCode = inviteSlotCode || (select ? select.value : "D3_DAY3");
+  const targetSlotCode = select?.value || inviteSlotCode || "D3_DAY3";
   const isDay3 = targetSlotCode === "D3_DAY3";
 
   await apiPost("/api/invite/commit", {
@@ -1559,8 +1507,14 @@ bindSlideConfirm("invite-slide-track", "invite-slide-thumb", "invite-slide-label
 });
 
 document.getElementById("invite-slot-select").addEventListener("change", (e) => {
-  releaseWorkMemory();
-  inviteSlotCode = e.target.value;
+  const nextSlot = e.target.value || "D3_DAY3";
+  receptionItems.length = 0;
+  receptionSlotCode = null;
+  receptionSlotCache = null;
+  scannedEntryTickets.length = 0;
+  currentGroupDoc = null;
+  inviteItems.length = 0;
+  inviteSlotCode = nextSlot;
   renderInviteUI();
 });
 
