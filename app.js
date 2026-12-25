@@ -56,6 +56,8 @@ confirmAudio.preload = "auto";
 const errorAudio = new Audio("./error.mp3");
 errorAudio.preload = "auto";
 
+const ALL_SOUNDS = [scanAudio, confirmAudio, errorAudio];
+
 function setBanner(type = "idle", text = "通知なし") {
   const el = document.getElementById("banner");
   if (!el) return;
@@ -107,7 +109,8 @@ async function apiPost(path, payload) {
 }
 
 function unlockAudio() {
-  for (const audio of [scanAudio, confirmAudio, errorAudio]) {
+  for (const audio of ALL_SOUNDS) {
+    if (!audio) continue;
     try {
       audio.muted = true;
       const p = audio.play();
@@ -126,31 +129,34 @@ function unlockAudio() {
   }
 }
 
-function playScanSound() {
+function playSound(targetAudio) {
+  for (const audio of ALL_SOUNDS) {
+    if (!audio) continue;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (_) {}
+  }
+
+  if (!targetAudio) return;
   try {
-    scanAudio.muted = false;
-    scanAudio.currentTime = 0;
-    const p = scanAudio.play();
+    targetAudio.muted = false;
+    targetAudio.currentTime = 0;
+    const p = targetAudio.play();
     if (p && typeof p.catch === "function") p.catch(() => {});
   } catch (_) {}
+}
+
+function playScanSound() {
+  playSound(scanAudio);
 }
 
 function playConfirmSound() {
-  try {
-    confirmAudio.muted = false;
-    confirmAudio.currentTime = 0;
-    const p = confirmAudio.play();
-    if (p && typeof p.catch === "function") p.catch(() => {});
-  } catch (_) {}
+  playSound(confirmAudio);
 }
 
 function playErrorSound() {
-  try {
-    errorAudio.muted = false;
-    errorAudio.currentTime = 0;
-    const p = errorAudio.play();
-    if (p && typeof p.catch === "function") p.catch(() => {});
-  } catch (_) {}
+  playSound(errorAudio);
 }
 
 function lockViewportZoom() {
