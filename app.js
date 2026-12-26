@@ -756,7 +756,7 @@ function syncAdminManageView() {
       slideLabel.textContent = "スライドしてグループ組込";
     } else {
       mergeInfo.textContent =
-        "組み込みモード：3人以下かつ受付済みのグループQRをスキャンしてください（3日目招待券は不可）";
+        "組み込みモード：3人以下かつ受付済みのグループQRをスキャンしてください（3日目招待券・一般グループへの招待券組込は不可）";
       slideLabel.textContent = "対象グループ読込後にスライド";
     }
   } else if (adminManageMode === "revert") {
@@ -1211,11 +1211,24 @@ async function commitReentry({ forceLost = false } = {}) {
   setBanner("ok", forceLost ? "紛失対応で再入場許可" : "再入場を許可しました");
 }
 
+function getItemTicketType(item) {
+  if (!item) return "";
+  return String(
+    item.ticketType ?? item.ticket_type ?? item.groupType ?? item.group_type ?? ""
+  );
+}
+
 function isDay3Invitation(item) {
   if (!item) return false;
-  const slot = item.slotCode || item.slot_code || "";
-  const tType = item.ticketType || item.ticket_type || item.groupType || item.group_type || "";
+  const slot = String(item.slotCode ?? item.slot_code ?? "");
+  const tType = getItemTicketType(item);
   return slot === "D3_DAY3" || tType === "invitation_day3";
+}
+
+function isInvitationItem(item) {
+  if (!item) return false;
+  if (isDay3Invitation(item)) return true;
+  return getItemTicketType(item) === "invitation";
 }
 
 function validateMergeTargetGroup(gData, srcTicketData) {
@@ -1226,16 +1239,23 @@ function validateMergeTargetGroup(gData, srcTicketData) {
   if (isDay3Invitation(gData)) {
     throw new Error("3日目の招待券はグループを作らないため、組み込み先に指定できません。");
   }
-  const isInviteGroup = gData.ticketType === "invitation";
-  if (isInviteGroup && srcTicketData.ticketType !== "invitation") {
+
+  const srcIsInvite = isInvitationItem(srcTicketData);
+  const dstIsInvite = isInvitationItem(gData);
+
+  if (srcIsInvite && !dstIsInvite) {
+    throw new Error("招待券は一般チケットのグループに組み込めません。");
+  }
+  if (!srcIsInvite && dstIsInvite) {
     throw new Error("1・2日目の招待券グループに組み込めるのは招待券のみです。");
   }
+
   const cnt = Number(gData.peopleCount || 0);
   if (cnt < 1 || cnt > 3) {
     throw new Error("3人以下のグループにのみ組み込めます。");
   }
   const srcSlot = srcTicketData.slotCode || "";
-  if (!isInviteGroup && srcSlot && dstSlot && srcSlot !== dstSlot) {
+  if (!dstIsInvite && srcSlot && dstSlot && srcSlot !== dstSlot) {
     throw new Error(
       `時間枠が一致しません（対象チケット: ${formatSlotLabel(srcSlot)} / グループ: ${formatSlotLabel(dstSlot)}）。`
     );
@@ -1286,7 +1306,7 @@ async function onAdminManageScan(ticketId, data, groupInfo) {
   setBanner(
     "ok",
     adminManageMode === "merge"
-      ? "組み込みモード（3人以下かつ受付済みのグループQRを読込・3日目招待券は不可）"
+      ? "組み込みモード（3人以下かつ受付済みのグループQRを読込・3日目招待券や一般グループへの招待券組込は不可）"
       : "受付前に戻すモード"
   );
 }
