@@ -1211,9 +1211,19 @@ async function commitReentry({ forceLost = false } = {}) {
   setBanner("ok", forceLost ? "紛失対応で再入場許可" : "再入場を許可しました");
 }
 
+function isDay3Invitation(item) {
+  if (!item) return false;
+  const slot = item.slotCode || item.slot_code || "";
+  const tType = item.ticketType || item.ticket_type || item.groupType || item.group_type || "";
+  return slot === "D3_DAY3" || tType === "invitation_day3";
+}
+
 function validateMergeTargetGroup(gData, srcTicketData) {
+  if (isDay3Invitation(srcTicketData)) {
+    throw new Error("3日目の招待券はグループに組み込めません。");
+  }
   const dstSlot = gData.slotCode || "";
-  if (dstSlot === "D3_DAY3" || gData.ticketType === "invitation_day3") {
+  if (isDay3Invitation(gData)) {
     throw new Error("3日目の招待券はグループを作らないため、組み込み先に指定できません。");
   }
   const isInviteGroup = gData.ticketType === "invitation";
