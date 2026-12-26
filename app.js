@@ -823,15 +823,21 @@ function syncAdminLockView() {
 }
 
 function handleKeypadDigit(digit) {
-  if (adminUnlocked || passcodeChecking) return;
+  if (adminUnlocked) return;
+  if (passcodeChecking) {
+    passcodeChecking = false;
+    passcodeInput = "";
+  }
+
   unlockAudio();
-  if (passcodeInput.length >= ADMIN_PASSWORD.length) return;
+  if (passcodeInput.length >= ADMIN_PASSWORD.length) {
+    passcodeInput = "";
+  }
 
   passcodeInput += String(digit);
   renderPasscodeDots();
 
   if (passcodeInput.length === ADMIN_PASSWORD.length) {
-    passcodeChecking = true;
     saveAdminEverEntered();
 
     if (passcodeInput === ADMIN_PASSWORD) {
@@ -843,19 +849,26 @@ function handleKeypadDigit(digit) {
       switchAdminTab(currentAdminTab);
       setBanner("ok", "管理者モードを解除しました");
     } else {
+      passcodeChecking = true;
       triggerPasscodeShake();
       showErrorBanner(new Error("パスコードが間違っています。"));
       setTimeout(() => {
         passcodeInput = "";
         passcodeChecking = false;
         renderPasscodeDots();
-      }, 450);
+      }, 250);
     }
   }
 }
 
 function handleKeypadBackspace() {
-  if (adminUnlocked || passcodeChecking) return;
+  if (adminUnlocked) return;
+  if (passcodeChecking) {
+    passcodeChecking = false;
+    passcodeInput = "";
+    renderPasscodeDots();
+    return;
+  }
   if (passcodeInput.length === 0) return;
   passcodeInput = passcodeInput.slice(0, -1);
   renderPasscodeDots();
@@ -1538,11 +1551,51 @@ document.getElementById("btn-back-role").addEventListener("click", () => {
   showRoleMenu().catch((err) => showErrorBanner(err, "戻る処理に失敗しました。"));
 });
 
+function bindFastKeypadButton(btn, onPress) {
+  let pressed = false;
+  let ignoreNextClick = false;
+
+  const release = () => {
+    if (!pressed) return;
+    pressed = false;
+    btn.classList.remove("is-pressed");
+  };
+
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    pressed = true;
+    ignoreNextClick = true;
+    btn.classList.add("is-pressed");
+    onPress();
+    setTimeout(() => {
+      ignoreNextClick = false;
+    }, 350);
+  });
+
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointercancel", release);
+  btn.addEventListener("pointerleave", release);
+  btn.addEventListener("lostpointercapture", release);
+
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (ignoreNextClick) {
+      ignoreNextClick = false;
+      return;
+    }
+    onPress();
+  });
+}
+
 document.querySelectorAll("[data-keypad]").forEach((btn) => {
-  btn.addEventListener("click", () => handleKeypadDigit(btn.dataset.keypad));
+  const digit = btn.dataset.keypad;
+  bindFastKeypadButton(btn, () => handleKeypadDigit(digit));
 });
 
-document.getElementById("btn-keypad-backspace").addEventListener("click", handleKeypadBackspace);
+const backspaceBtn = document.getElementById("btn-keypad-backspace");
+if (backspaceBtn) {
+  bindFastKeypadButton(backspaceBtn, handleKeypadBackspace);
+}
 
 window.addEventListener("keydown", (e) => {
   if (currentRole !== "admin" || adminUnlocked) return;
