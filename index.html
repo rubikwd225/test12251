@@ -42,18 +42,63 @@
     <!-- 管理者タブ -->
     <section id="view-admin" class="view">
       <div id="admin-lock-box" class="section">
-        <div class="sec-label">管理者認証</div>
-        <p class="muted">管理者パスワードを入力してください。</p>
-        <div class="row-gap mt-sm">
-          <input
-            id="admin-pass-input"
-            class="input"
-            type="password"
-            inputmode="text"
-            autocomplete="off"
-            placeholder="パスワード"
-          />
-          <button id="btn-admin-unlock" class="btn-primary" type="button">解除</button>
+        <div class="ios-lock-screen">
+          <div class="ios-lock-title">管理者パスコード</div>
+          <div id="admin-pass-history-note" class="ios-lock-sub">パスコードを入力してください</div>
+
+          <div id="passcode-dots" class="passcode-dots" aria-label="入力桁数">
+            <span class="pass-dot"></span>
+            <span class="pass-dot"></span>
+            <span class="pass-dot"></span>
+            <span class="pass-dot"></span>
+            <span class="pass-dot"></span>
+            <span class="pass-dot"></span>
+          </div>
+
+          <div class="keypad-grid" role="group" aria-label="テンキー">
+            <button type="button" class="keypad-btn" data-keypad="1">
+              <span class="keypad-num">1</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="2">
+              <span class="keypad-num">2</span>
+              <span class="keypad-sub">ABC</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="3">
+              <span class="keypad-num">3</span>
+              <span class="keypad-sub">DEF</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="4">
+              <span class="keypad-num">4</span>
+              <span class="keypad-sub">GHI</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="5">
+              <span class="keypad-num">5</span>
+              <span class="keypad-sub">JKL</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="6">
+              <span class="keypad-num">6</span>
+              <span class="keypad-sub">MNO</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="7">
+              <span class="keypad-num">7</span>
+              <span class="keypad-sub">PQRS</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="8">
+              <span class="keypad-num">8</span>
+              <span class="keypad-sub">TUV</span>
+            </button>
+            <button type="button" class="keypad-btn" data-keypad="9">
+              <span class="keypad-num">9</span>
+              <span class="keypad-sub">WXYZ</span>
+            </button>
+            <div class="keypad-spacer" aria-hidden="true"></div>
+            <button type="button" class="keypad-btn" data-keypad="0">
+              <span class="keypad-num">0</span>
+            </button>
+            <button id="btn-keypad-backspace" type="button" class="keypad-action" aria-label="1文字削除">
+              ⌫
+            </button>
+          </div>
         </div>
       </div>
 

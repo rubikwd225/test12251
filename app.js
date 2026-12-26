@@ -13,12 +13,17 @@ const STORAGE_KEYS = {
   role: "tm_current_role",
   adminTab: "tm_admin_tab",
   adminUnlocked: "tm_admin_unlocked",
+  adminEverEntered: "tm_admin_ever_entered",
 };
 
 let currentRole = null;
 let adminUnlocked = false;
+let adminEverEntered = false;
 let currentAdminTab = "manage";
 let slotDayView = "day1";
+
+let passcodeInput = "";
+let passcodeChecking = false;
 
 let lastScanId = "";
 let lastScanAt = 0;
@@ -211,7 +216,23 @@ function saveSessionState() {
   }
 }
 
+function loadAdminEverEntered() {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.adminEverEntered) === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveAdminEverEntered() {
+  adminEverEntered = true;
+  try {
+    localStorage.setItem(STORAGE_KEYS.adminEverEntered, "1");
+  } catch (_) {}
+}
+
 function restoreSessionState() {
+  adminEverEntered = loadAdminEverEntered();
   try {
     const savedRole = sessionStorage.getItem(STORAGE_KEYS.role);
     const savedTab = sessionStorage.getItem(STORAGE_KEYS.adminTab);
@@ -762,10 +783,31 @@ function resetAdminManageState() {
   updateScannerAndBottomPanels();
 }
 
+function renderPasscodeDots() {
+  const dots = document.querySelectorAll("#passcode-dots .pass-dot");
+  dots.forEach((dot, idx) => {
+    dot.classList.toggle("filled", idx < passcodeInput.length);
+  });
+}
+
+function triggerPasscodeShake() {
+  const dotsWrap = document.getElementById("passcode-dots");
+  if (!dotsWrap) return;
+  dotsWrap.classList.remove("shake");
+  void dotsWrap.offsetWidth;
+  dotsWrap.classList.add("shake");
+}
+
 function syncAdminLockView() {
   const lockBox = document.getElementById("admin-lock-box");
   const mainBox = document.getElementById("admin-main-box");
-  const passInput = document.getElementById("admin-pass-input");
+  const historyNote = document.getElementById("admin-pass-history-note");
+
+  if (historyNote) {
+    historyNote.textContent = adminEverEntered
+      ? "過去にパスコードを入力した履歴があります"
+      : "パスコードを入力してください";
+  }
 
   if (adminUnlocked) {
     lockBox.classList.add("hidden");
@@ -773,29 +815,50 @@ function syncAdminLockView() {
   } else {
     lockBox.classList.remove("hidden");
     mainBox.classList.add("hidden");
-    if (passInput) passInput.value = "";
+    passcodeInput = "";
+    passcodeChecking = false;
+    renderPasscodeDots();
   }
   updateScannerAndBottomPanels();
 }
 
-function unlockAdmin() {
+function handleKeypadDigit(digit) {
+  if (adminUnlocked || passcodeChecking) return;
   unlockAudio();
-  const passInput = document.getElementById("admin-pass-input");
-  const entered = (passInput?.value || "").trim();
-  if (!entered) {
-    showErrorBanner(new Error("パスワードを入力してください。"));
-    return;
+  if (passcodeInput.length >= ADMIN_PASSWORD.length) return;
+
+  passcodeInput += String(digit);
+  renderPasscodeDots();
+
+  if (passcodeInput.length === ADMIN_PASSWORD.length) {
+    passcodeChecking = true;
+    saveAdminEverEntered();
+
+    if (passcodeInput === ADMIN_PASSWORD) {
+      adminUnlocked = true;
+      passcodeInput = "";
+      passcodeChecking = false;
+      saveSessionState();
+      syncAdminLockView();
+      switchAdminTab(currentAdminTab);
+      setBanner("ok", "管理者モードを解除しました");
+    } else {
+      triggerPasscodeShake();
+      showErrorBanner(new Error("パスコードが間違っています。"));
+      setTimeout(() => {
+        passcodeInput = "";
+        passcodeChecking = false;
+        renderPasscodeDots();
+      }, 450);
+    }
   }
-  if (entered !== ADMIN_PASSWORD) {
-    showErrorBanner(new Error("パスワードが間違っています。"));
-    return;
-  }
-  adminUnlocked = true;
-  saveSessionState();
-  if (passInput) passInput.value = "";
-  syncAdminLockView();
-  switchAdminTab(currentAdminTab);
-  setBanner("ok", "管理者モードを解除しました");
+}
+
+function handleKeypadBackspace() {
+  if (adminUnlocked || passcodeChecking) return;
+  if (passcodeInput.length === 0) return;
+  passcodeInput = passcodeInput.slice(0, -1);
+  renderPasscodeDots();
 }
 
 async function showRoleMenu() {
@@ -962,7 +1025,7 @@ async function handleScan(rawQr) {
     return;
   }
   if (currentRole === "admin" && !adminUnlocked) {
-    showErrorBanner(new Error("先に管理者パスワードを入力して解除してください。"));
+    showErrorBanner(new Error("先に管理者パスコードを入力して解除してください。"));
     return;
   }
 
@@ -1475,9 +1538,19 @@ document.getElementById("btn-back-role").addEventListener("click", () => {
   showRoleMenu().catch((err) => showErrorBanner(err, "戻る処理に失敗しました。"));
 });
 
-document.getElementById("btn-admin-unlock").addEventListener("click", unlockAdmin);
-document.getElementById("admin-pass-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") unlockAdmin();
+document.querySelectorAll("[data-keypad]").forEach((btn) => {
+  btn.addEventListener("click", () => handleKeypadDigit(btn.dataset.keypad));
+});
+
+document.getElementById("btn-keypad-backspace").addEventListener("click", handleKeypadBackspace);
+
+window.addEventListener("keydown", (e) => {
+  if (currentRole !== "admin" || adminUnlocked) return;
+  if (/^[0-9]$/.test(e.key)) {
+    handleKeypadDigit(e.key);
+  } else if (e.key === "Backspace") {
+    handleKeypadBackspace();
+  }
 });
 
 document.querySelectorAll(".role-btn").forEach((btn) => {

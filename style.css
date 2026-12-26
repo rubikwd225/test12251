@@ -259,6 +259,125 @@ button:active {
   flex-shrink: 0;
 }
 
+/* iPhoneロック解除風テンキー */
+.ios-lock-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 8px 24px;
+}
+
+.ios-lock-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+
+.ios-lock-sub {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.passcode-dots {
+  display: flex;
+  gap: 16px;
+  margin: 22px 0 28px;
+}
+
+.passcode-dots.shake {
+  animation: ios-shake 0.34s ease;
+}
+
+.pass-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid rgba(248, 250, 252, 0.75);
+  background: transparent;
+  transition: background-color 0.12s ease, transform 0.12s ease;
+}
+
+.pass-dot.filled {
+  background: #ffffff;
+  border-color: #ffffff;
+  transform: scale(1.06);
+}
+
+.keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 78px);
+  gap: 16px 22px;
+  justify-content: center;
+  align-items: center;
+}
+
+.keypad-btn {
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.keypad-btn:active {
+  background: rgba(255, 255, 255, 0.32);
+  transform: scale(0.96);
+}
+
+.keypad-num {
+  font-size: 1.85rem;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.keypad-sub {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(248, 250, 252, 0.72);
+  line-height: 1;
+}
+
+.keypad-spacer {
+  width: 78px;
+  height: 78px;
+}
+
+.keypad-action {
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(248, 250, 252, 0.85);
+  font-size: 1.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keypad-action:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@keyframes ios-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-9px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
 .invite-toolbar {
   display: flex;
   align-items: center;
