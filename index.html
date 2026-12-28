@@ -21,8 +21,6 @@
       </div>
     </header>
 
-    <div id="banner" class="banner idle">通知なし</div>
-
     <!-- ロール選択 -->
     <section id="view-role" class="view active">
       <div class="role-list">
@@ -119,6 +117,13 @@
             <div class="row-gap">
               <button id="btn-slot-d1" class="btn-ghost active" type="button">1日目</button>
               <button id="btn-slot-d2" class="btn-ghost" type="button">2日目</button>
+            </div>
+          </div>
+          <div class="bulk-slot-bar mt-sm">
+            <span id="bulk-slot-label" class="muted">1日目販売分一斉操作</span>
+            <div class="row-gap">
+              <button id="btn-bulk-end-day" class="btn-warn btn-sm" type="button">一斉終了</button>
+              <button id="btn-bulk-release-day" class="btn-sub btn-sm" type="button">一斉解除</button>
             </div>
           </div>
           <ul id="admin-slot-list" class="plain-list"></ul>

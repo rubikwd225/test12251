@@ -28,7 +28,6 @@ let passcodeChecking = false;
 let lastScanId = "";
 let lastScanAt = 0;
 let scanBusy = false;
-let bannerTimer = null;
 
 let html5QrCode = null;
 let cameraRunning = false;
@@ -44,6 +43,7 @@ let currentGroupDoc = null;
 
 // 管理者「管理」状態
 let inspectedTicket = null;
+let inspectedGroup = null;
 let adminManageMode = null; // "merge" | "revert" | null
 let revertScope = "single"; // "single" | "group"
 let mergeTargetGroup = null;
@@ -51,6 +51,9 @@ let mergeTargetGroup = null;
 // 管理者「招待券」状態
 let inviteItems = [];
 let inviteSlotCode = "D3_DAY3";
+
+let activeToastTimer = null;
+let activeToastRemoveTimer = null;
 
 const scanAudio = new Audio("./scansound.mp3");
 scanAudio.preload = "auto";
@@ -63,22 +66,69 @@ errorAudio.preload = "auto";
 
 const ALL_SOUNDS = [scanAudio, confirmAudio, errorAudio];
 
+function removeLegacyBannerElement() {
+  const legacyBanner = document.getElementById("banner");
+  if (legacyBanner && legacyBanner.parentNode) {
+    legacyBanner.parentNode.removeChild(legacyBanner);
+  }
+}
+
+function clearActiveToastTimers() {
+  if (activeToastTimer !== null) {
+    clearTimeout(activeToastTimer);
+    activeToastTimer = null;
+  }
+  if (activeToastRemoveTimer !== null) {
+    clearTimeout(activeToastRemoveTimer);
+    activeToastRemoveTimer = null;
+  }
+}
+
+function ensureToastHost() {
+  removeLegacyBannerElement();
+  let container = document.getElementById("toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toast-container";
+    document.body.appendChild(container);
+  }
+  return container;
+}
+
 function setBanner(type = "idle", text = "通知なし") {
-  const el = document.getElementById("banner");
-  if (!el) return;
-  el.className = `banner ${type}`;
-  el.textContent = text;
-  if (bannerTimer) {
-    clearTimeout(bannerTimer);
-    bannerTimer = null;
+  removeLegacyBannerElement();
+  clearActiveToastTimers();
+
+  const existingContainer = document.getElementById("toast-container");
+  if (existingContainer) {
+    existingContainer.innerHTML = "";
   }
-  if (type !== "idle") {
-    bannerTimer = setTimeout(() => {
-      el.className = "banner idle";
-      el.textContent = "通知なし";
-      bannerTimer = null;
-    }, BANNER_MS);
+
+  if (type === "idle" || !text || text === "通知なし") {
+    return;
   }
+
+  const container = ensureToastHost();
+  const toast = document.createElement("div");
+  toast.className = `toast-item toast-${type}`;
+  toast.textContent = text;
+  toast.style.opacity = "0";
+  toast.style.transform = "translateY(8px)";
+
+  container.appendChild(toast);
+
+  requestAnimationFrame(() => {
+    toast.style.opacity = "1";
+    toast.style.transform = "translateY(0)";
+  });
+
+  activeToastTimer = setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateY(6px)";
+    activeToastRemoveTimer = setTimeout(() => {
+      toast.remove();
+    }, 220);
+  }, BANNER_MS);
 }
 
 function showErrorBanner(err, fallback = "エラーが発生しました。") {
@@ -415,11 +465,75 @@ function formatSlotLabel(slotCode, fallbackLabel = "") {
   return fallbackLabel || slotCode || "-";
 }
 
+function getItemTicketType(item) {
+  if (!item) return "";
+  return String(
+    item.ticketType ?? item.ticket_type ?? item.groupType ?? item.group_type ?? ""
+  );
+}
+
+function isDay3Invitation(item) {
+  if (!item) return false;
+  const slot = String(item.slotCode ?? item.slot_code ?? "");
+  const tType = getItemTicketType(item);
+  return slot === "D3_DAY3" || tType === "invitation_day3";
+}
+
+function isInvitationItem(item) {
+  if (!item) return false;
+  if (isDay3Invitation(item)) return true;
+  return getItemTicketType(item) === "invitation";
+}
+
+function getInvitationGuestName(item) {
+  if (!item || !isInvitationItem(item)) return "";
+  return typeof item.name === "string" ? item.name.trim() : "";
+}
+
+function formatGuestHonorific(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return "";
+  return `${clean} 様`;
+}
+
+function formatEntryOrReentryLine(ticketId, data) {
+  const no = data.ticketNo || ticketId.slice(0, 4);
+  const statusJp = formatStatusJp(data.status);
+  const honorific = formatGuestHonorific(getInvitationGuestName(data));
+  if (honorific) {
+    return `${no} ${honorific} [${statusJp}]`;
+  }
+  return `${no} [${statusJp}]`;
+}
+
+function getGroupPeopleCount(groupInfo, fallbackTickets = []) {
+  if (groupInfo) {
+    const rawCount = Number(groupInfo.peopleCount ?? groupInfo.people_count ?? 0);
+    if (Number.isFinite(rawCount) && rawCount > 0) return rawCount;
+    if (Array.isArray(groupInfo.ticketIds) && groupInfo.ticketIds.length > 0) {
+      return groupInfo.ticketIds.length;
+    }
+  }
+  if (Array.isArray(fallbackTickets) && fallbackTickets.length > 0) {
+    return fallbackTickets.length;
+  }
+  return 0;
+}
+
 function getTargetSlotDefs(dayView) {
   if (dayView === "day1") {
     return [...DAY1_SLOTS, DAY2_SLOTS[0], DAY2_SLOTS[1]];
   }
   return DAY2_SLOTS;
+}
+
+function updateBulkSlotBar() {
+  const labelEl = document.getElementById("bulk-slot-label");
+  if (!labelEl) return;
+  labelEl.textContent =
+    slotDayView === "day1"
+      ? "1日目販売分（1日目〜2日目2枠）"
+      : "2日目販売分（2日目全枠）";
 }
 
 function getEffectiveGroupCap(slotData) {
@@ -466,6 +580,7 @@ function releaseWorkMemory() {
 
 function releaseAdminManageMemory() {
   inspectedTicket = null;
+  inspectedGroup = null;
   adminManageMode = null;
   revertScope = "single";
   mergeTargetGroup = null;
@@ -697,7 +812,7 @@ function renderHistoryList(historyStr) {
   });
 }
 
-function renderTicketDetailList(ticketId = "", data = null) {
+function renderTicketDetailList(ticketId = "", data = null, groupInfo = null) {
   const detailEl = document.getElementById("admin-ticket-detail");
   if (!detailEl) return;
 
@@ -719,8 +834,27 @@ function renderTicketDetailList(ticketId = "", data = null) {
     `チケット番号: ${ticketNumText}`,
     `状態: ${formatStatusJp(data.status)}`,
     `時間枠: ${slotText}`,
-    `グループ番号: ${data.groupDocId || "なし"}`,
   ];
+
+  // 招待券をスキャンした場合に限り名前を表示（半角スペース＋様）
+  if (isInvitationItem(data)) {
+    const honorific = formatGuestHonorific(getInvitationGuestName(data));
+    if (honorific) {
+      rows.push(`名前: ${honorific}`);
+    }
+  }
+
+  // 一般券をスキャンした場合にグループ人数を表示
+  if (getItemTicketType(data) === "normal") {
+    const peopleCount = getGroupPeopleCount(groupInfo);
+    if (peopleCount > 0) {
+      rows.push(`グループ人数: ${peopleCount}人`);
+    } else if (!data.groupDocId) {
+      rows.push("グループ人数: 未登録（受付前）");
+    }
+  }
+
+  rows.push(`グループ番号: ${data.groupDocId || "なし"}`);
 
   rows.forEach((text) => {
     const li = document.createElement("li");
@@ -755,8 +889,7 @@ function syncAdminManageView() {
       mergeInfo.textContent = `組込先グループ: ${mergeTargetGroup.id}（現在${mergeTargetGroup.peopleCount}人 / ${slotText}）`;
       slideLabel.textContent = "スライドしてグループ組込";
     } else {
-      mergeInfo.textContent =
-        "組み込みモード：3人以下かつ受付済みのグループQRをスキャンしてください（3日目招待券・一般グループへの招待券組込は不可）";
+      mergeInfo.textContent = "組み込みモード（3人以下かつ受付済みのグループQRを読込）";
       slideLabel.textContent = "対象グループ読込後にスライド";
     }
   } else if (adminManageMode === "revert") {
@@ -779,7 +912,7 @@ function syncAdminManageView() {
 
 function resetAdminManageState() {
   releaseAdminManageMemory();
-  renderTicketDetailList("", null);
+  renderTicketDetailList("", null, null);
   updateScannerAndBottomPanels();
 }
 
@@ -921,7 +1054,7 @@ function switchAdminTab(tab) {
   releaseSubscriptions();
   releaseWorkMemory();
   releaseAdminManageMemory();
-  renderTicketDetailList("", null);
+  renderTicketDetailList("", null, null);
 
   document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.adminTab === tab);
@@ -932,6 +1065,7 @@ function switchAdminTab(tab) {
 
   if (tab === "slots") {
     document.getElementById("admin-tab-slots").classList.remove("hidden");
+    updateBulkSlotBar();
     fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
   } else if (tab === "stats") {
     document.getElementById("admin-tab-stats").classList.remove("hidden");
@@ -990,7 +1124,7 @@ function renderWorkPanel() {
   if (currentRole === "reception") {
     titleEl.textContent = "受付（最大4人）";
     const slotText = receptionSlotCode ? formatSlotLabel(receptionSlotCode) : "未選択";
-    metaEl.textContent = `枠: ${slotText} / ${receptionItems.length}人`;
+    metaEl.textContent = `枠: ${slotText} / グループ人数: ${receptionItems.length}人`;
     receptionItems.forEach((item) => {
       const li = document.createElement("li");
       li.textContent = `${item.data.ticketNo || item.ticketId.slice(0, 4)} (${formatSlotLabel(item.data.slotCode, item.data.slotLabel)})`;
@@ -998,26 +1132,40 @@ function renderWorkPanel() {
     });
     renderLostPanel();
   } else if (currentRole === "entry") {
-    const needed = Number(currentGroupDoc?.peopleCount || 0);
+    const hasNormal = scannedEntryTickets.some((t) => getItemTicketType(t.data) === "normal");
+    const groupCount = getGroupPeopleCount(currentGroupDoc, scannedEntryTickets);
     titleEl.textContent = "入場確定";
-    metaEl.textContent = currentGroupDoc
-      ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} ${needed}人`
-      : `${scannedEntryTickets.length}枚`;
+    if (hasNormal && groupCount > 0) {
+      metaEl.textContent = currentGroupDoc
+        ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} / グループ人数: ${groupCount}人`
+        : `グループ人数: ${groupCount}人`;
+    } else {
+      metaEl.textContent = currentGroupDoc
+        ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} ${groupCount}人`
+        : `${scannedEntryTickets.length}枚`;
+    }
     scannedEntryTickets.forEach((t) => {
       const li = document.createElement("li");
-      li.textContent = `${t.data.ticketNo || t.ticketId.slice(0, 4)} [${formatStatusJp(t.data.status)}]`;
+      li.textContent = formatEntryOrReentryLine(t.ticketId, t.data);
       listEl.appendChild(li);
     });
     renderLostPanel();
   } else if (currentRole === "reentry") {
-    const needed = Number(currentGroupDoc?.peopleCount || 0);
+    const hasNormal = scannedEntryTickets.some((t) => getItemTicketType(t.data) === "normal");
+    const groupCount = getGroupPeopleCount(currentGroupDoc, scannedEntryTickets);
     titleEl.textContent = "再入場許可";
-    metaEl.textContent = currentGroupDoc
-      ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} ${needed}人`
-      : `${scannedEntryTickets.length}枚`;
+    if (hasNormal && groupCount > 0) {
+      metaEl.textContent = currentGroupDoc
+        ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} / グループ人数: ${groupCount}人`
+        : `グループ人数: ${groupCount}人`;
+    } else {
+      metaEl.textContent = currentGroupDoc
+        ? `${formatSlotLabel(currentGroupDoc.slotCode, currentGroupDoc.slotLabel)} ${groupCount}人`
+        : `${scannedEntryTickets.length}枚`;
+    }
     scannedEntryTickets.forEach((t) => {
       const li = document.createElement("li");
-      li.textContent = `${t.data.ticketNo || t.ticketId.slice(0, 4)} [${formatStatusJp(t.data.status)}]`;
+      li.textContent = formatEntryOrReentryLine(t.ticketId, t.data);
       listEl.appendChild(li);
     });
     renderLostPanel();
@@ -1114,7 +1262,7 @@ async function onReceptionScan(ticketId, data, slotInfo) {
   if (!receptionSlotCode) receptionSlotCode = data.slotCode;
   receptionItems.push({ ticketId, data });
   renderWorkPanel();
-  setBanner("ok", `${receptionItems.length}人目を追加しました`);
+  setBanner("ok", `${receptionItems.length}人目を追加しました（グループ人数: ${receptionItems.length}人）`);
 }
 
 async function commitReception() {
@@ -1130,7 +1278,7 @@ async function commitReception() {
   await apiPost("/api/reception/commit", payload);
   playConfirmSound();
   releaseWorkMemory();
-  setBanner("ok", `受付完了（${addCount}人）`);
+  setBanner("ok", `受付完了（グループ人数: ${addCount}人）`);
 }
 
 // ② 入場
@@ -1154,7 +1302,21 @@ async function onEntryScan(ticketId, data, groupInfo) {
 
   scannedEntryTickets.push({ ticketId, data });
   renderWorkPanel();
-  setBanner("ok", "読み込みました");
+
+  if (isInvitationItem(data)) {
+    const honorific = formatGuestHonorific(getInvitationGuestName(data));
+    setBanner("ok", honorific ? `読み込みました（${honorific}）` : "読み込みました");
+  } else if (getItemTicketType(data) === "normal") {
+    const groupCount = getGroupPeopleCount(currentGroupDoc, scannedEntryTickets);
+    setBanner(
+      "ok",
+      groupCount > 0
+        ? `読み込みました（グループ人数: ${groupCount}人）`
+        : "読み込みました"
+    );
+  } else {
+    setBanner("ok", "読み込みました");
+  }
 }
 
 async function commitEntry({ forceLost = false } = {}) {
@@ -1192,7 +1354,21 @@ async function onReentryScan(ticketId, data, groupInfo) {
 
   scannedEntryTickets.push({ ticketId, data });
   renderWorkPanel();
-  setBanner("ok", "読み込みました");
+
+  if (isInvitationItem(data)) {
+    const honorific = formatGuestHonorific(getInvitationGuestName(data));
+    setBanner("ok", honorific ? `読み込みました（${honorific}）` : "読み込みました");
+  } else if (getItemTicketType(data) === "normal") {
+    const groupCount = getGroupPeopleCount(currentGroupDoc, scannedEntryTickets);
+    setBanner(
+      "ok",
+      groupCount > 0
+        ? `読み込みました（グループ人数: ${groupCount}人）`
+        : "読み込みました"
+    );
+  } else {
+    setBanner("ok", "読み込みました");
+  }
 }
 
 async function commitReentry({ forceLost = false } = {}) {
@@ -1209,26 +1385,6 @@ async function commitReentry({ forceLost = false } = {}) {
   playConfirmSound();
   releaseWorkMemory();
   setBanner("ok", forceLost ? "紛失対応で再入場許可" : "再入場を許可しました");
-}
-
-function getItemTicketType(item) {
-  if (!item) return "";
-  return String(
-    item.ticketType ?? item.ticket_type ?? item.groupType ?? item.group_type ?? ""
-  );
-}
-
-function isDay3Invitation(item) {
-  if (!item) return false;
-  const slot = String(item.slotCode ?? item.slot_code ?? "");
-  const tType = getItemTicketType(item);
-  return slot === "D3_DAY3" || tType === "invitation_day3";
-}
-
-function isInvitationItem(item) {
-  if (!item) return false;
-  if (isDay3Invitation(item)) return true;
-  return getItemTicketType(item) === "invitation";
 }
 
 function validateMergeTargetGroup(gData, srcTicketData) {
@@ -1295,20 +1451,35 @@ async function onAdminManageScan(ticketId, data, groupInfo) {
 
   releaseAdminManageMemory();
   inspectedTicket = { ticketId, data };
+  inspectedGroup = groupInfo || null;
   mergeTargetGroup = null;
   revertScope = "single";
   adminManageMode = data.status === "invalid" ? "merge" : "revert";
 
-  renderTicketDetailList(ticketId, data);
+  renderTicketDetailList(ticketId, data, inspectedGroup);
   renderHistoryList(data.history || "");
   syncAdminManageView();
   updateScannerAndBottomPanels();
-  setBanner(
-    "ok",
-    adminManageMode === "merge"
-      ? "組み込みモード（3人以下かつ受付済みのグループQRを読込・3日目招待券や一般グループへの招待券組込は不可）"
-      : "受付前に戻すモード"
-  );
+
+  if (isInvitationItem(data)) {
+    const honorific = formatGuestHonorific(getInvitationGuestName(data));
+    setBanner("ok", honorific ? `招待券を読み込みました（名前: ${honorific}）` : "招待券を読み込みました");
+  } else if (getItemTicketType(data) === "normal") {
+    const peopleCount = getGroupPeopleCount(inspectedGroup);
+    setBanner(
+      "ok",
+      peopleCount > 0
+        ? `一般券を読み込みました（グループ人数: ${peopleCount}人）`
+        : "一般券を読み込みました"
+    );
+  } else {
+    setBanner(
+      "ok",
+      adminManageMode === "merge"
+        ? "組み込みモード（3人以下かつ受付済みのグループQRを読込）"
+        : "受付前に戻すモード"
+    );
+  }
 }
 
 async function revertTicketToInvalid() {
@@ -1352,6 +1523,7 @@ async function mergeIntoSelectedGroup() {
 
 // 管理者 - 枠制御
 async function fetchAndRenderSlotsOnce() {
+  updateBulkSlotBar();
   const res = await apiGet("/api/admin/slots");
   renderSlotControlList(res.slots || {});
 }
@@ -1422,6 +1594,19 @@ async function setSlotForceEnded(code, forceEnded) {
   await apiPost("/api/admin/slots/update", { slotCode: code, forceEnded });
   await fetchAndRenderSlotsOnce();
   setBanner("ok", `${formatSlotLabel(code)} ${forceEnded ? "終了" : "解除"}`);
+}
+
+async function setTargetDaySlotsForceEnded(forceEnded) {
+  const defs = getTargetSlotDefs(slotDayView);
+  const dayLabel = slotDayView === "day1" ? "1日目販売分" : "2日目販売分";
+  for (const def of defs) {
+    await apiPost("/api/admin/slots/update", {
+      slotCode: def.slotCode,
+      forceEnded,
+    });
+  }
+  await fetchAndRenderSlotsOnce();
+  setBanner("ok", `${dayLabel}を${forceEnded ? "一斉終了" : "一斉解除"}しました`);
 }
 
 // 管理者 - 集計
@@ -1495,7 +1680,10 @@ function renderInviteUI() {
     inviteItems.forEach((item, idx) => {
       const li = document.createElement("li");
       const no = item.data.ticketNo || item.ticketId.slice(0, 4);
-      li.textContent = `${idx + 1}. ${no}`;
+      const honorific = formatGuestHonorific(getInvitationGuestName(item.data));
+      li.textContent = honorific
+        ? `${idx + 1}. ${no} ${honorific}`
+        : `${idx + 1}. ${no}`;
       listEl.appendChild(li);
     });
   }
@@ -1503,7 +1691,7 @@ function renderInviteUI() {
 }
 
 async function onAdminInviteScan(ticketId, data) {
-  if (data.ticketType !== "invitation") {
+  if (!isInvitationItem(data)) {
     throw new Error("このチケットは招待券ではありません。");
   }
   if (data.status !== "invalid") {
@@ -1515,10 +1703,13 @@ async function onAdminInviteScan(ticketId, data) {
   const selectedSlot = select?.value || inviteSlotCode || "D3_DAY3";
   inviteSlotCode = selectedSlot;
 
+  const honorific = formatGuestHonorific(getInvitationGuestName(data));
+  const nameSuffix = honorific ? `（${honorific}）` : "";
+
   if (selectedSlot === "D3_DAY3") {
     inviteItems.push({ ticketId, data });
     renderInviteUI();
-    setBanner("ok", `3日目招待券を${inviteItems.length}枚目追加しました`);
+    setBanner("ok", `3日目招待券を${inviteItems.length}枚目追加しました${nameSuffix}`);
     return;
   }
 
@@ -1528,7 +1719,10 @@ async function onAdminInviteScan(ticketId, data) {
 
   inviteItems.push({ ticketId, data });
   renderInviteUI();
-  setBanner("ok", `${formatSlotLabel(selectedSlot)} に${inviteItems.length}人目を追加しました`);
+  setBanner(
+    "ok",
+    `${formatSlotLabel(selectedSlot)} に${inviteItems.length}人目を追加しました${nameSuffix}`
+  );
 }
 
 async function commitInvite() {
@@ -1708,6 +1902,7 @@ document.getElementById("btn-slot-d1").addEventListener("click", () => {
   slotDayView = "day1";
   document.getElementById("btn-slot-d1").classList.add("active");
   document.getElementById("btn-slot-d2").classList.remove("active");
+  updateBulkSlotBar();
   fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
 });
 
@@ -1715,7 +1910,24 @@ document.getElementById("btn-slot-d2").addEventListener("click", () => {
   slotDayView = "day2";
   document.getElementById("btn-slot-d2").classList.add("active");
   document.getElementById("btn-slot-d1").classList.remove("active");
+  updateBulkSlotBar();
   fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
+});
+
+document.getElementById("btn-bulk-end-day").addEventListener("click", async () => {
+  try {
+    await setTargetDaySlotsForceEnded(true);
+  } catch (err) {
+    showErrorBanner(err, "一斉終了に失敗しました。");
+  }
+});
+
+document.getElementById("btn-bulk-release-day").addEventListener("click", async () => {
+  try {
+    await setTargetDaySlotsForceEnded(false);
+  } catch (err) {
+    showErrorBanner(err, "一斉解除に失敗しました。");
+  }
 });
 
 document.getElementById("admin-slot-list").addEventListener("click", async (e) => {
@@ -1755,6 +1967,7 @@ document.getElementById("btn-refresh-stats").addEventListener("click", () => {
     .catch((err) => showErrorBanner(err, "集計の更新に失敗しました。"));
 });
 
+removeLegacyBannerElement();
 layoutInviteControls();
 lockViewportZoom();
 restoreSessionState();

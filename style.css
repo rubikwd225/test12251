@@ -32,7 +32,7 @@ body {
 .app {
   max-width: 540px;
   margin: 0 auto;
-  padding: 16px 14px 40px;
+  padding: 16px 14px 96px;
 }
 
 .header {
@@ -75,28 +75,55 @@ h1 {
   display: block;
 }
 
-.banner {
-  padding: 12px 14px;
+.bulk-slot-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
   border-radius: 10px;
-  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+#toast-container {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(92vw, 440px);
+  pointer-events: none;
+}
+
+.toast-item {
+  pointer-events: auto;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: 10px;
   font-weight: 700;
   font-size: 0.95rem;
-  word-break: break-word;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-.banner.idle {
-  background: #1e2430;
-  color: #94a3b8;
+.toast-ok {
+  background: #065f46;
+  color: #ecfdf5;
+  border: 1px solid #10b981;
 }
 
-.banner.ok {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-}
-
-.banner.err {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
+.toast-err {
+  background: #7f1d1d;
+  color: #fef2f2;
+  border: 1px solid #ef4444;
 }
 
 .role-list {
@@ -329,7 +356,8 @@ button:active {
   transition: background-color 0.12s ease, transform 0.08s ease;
 }
 
-.keypad-btn:active {
+.keypad-btn:active,
+.keypad-btn.is-pressed {
   background: rgba(255, 255, 255, 0.32);
   transform: scale(0.96);
 }
@@ -366,7 +394,8 @@ button:active {
   justify-content: center;
 }
 
-.keypad-action:active {
+.keypad-action:active,
+.keypad-action.is-pressed {
   background: rgba(255, 255, 255, 0.14);
 }
 
@@ -406,13 +435,6 @@ button:active {
 .invite-select:focus {
   outline: none;
   border-color: var(--accent);
-}
-
-.invite-top-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  margin-top: 8px;
 }
 
 .invite-status-text {
