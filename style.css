@@ -84,6 +84,15 @@ h1 {
   border-bottom: 1px solid var(--line);
 }
 
+#btn-advance-guiding {
+  width: 100%;
+  min-height: 52px;
+  padding: 14px 18px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  border-radius: 12px;
+}
+
 .guide-summary-box {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -241,6 +250,7 @@ button:disabled:active {
   text-align: left;
   background: var(--surface);
   color: var(--text);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
   border-radius: 12px;
   cursor: pointer;
 }
