@@ -30,12 +30,45 @@
         <button class="role-btn" data-role="entry" type="button">
           <span class="role-name">入場</span>
         </button>
+        <button class="role-btn" data-role="guide_control" type="button">
+          <span class="role-name">案内状況</span>
+        </button>
         <button class="role-btn" data-role="reentry" type="button">
           <span class="role-name">再入場許可</span>
         </button>
         <button class="role-btn" data-role="admin" type="button">
           <span class="role-name">管理者</span>
         </button>
+      </div>
+    </section>
+
+    <!-- 案内状況（案内状況整理 + 枠制御） -->
+    <section id="view-guide" class="view">
+      <div class="section">
+        <div class="row-between">
+          <span class="sec-label">案内状況・枠制御</span>
+          <div class="row-gap">
+            <button id="btn-slot-d1" class="btn-ghost active" type="button">1日目</button>
+            <button id="btn-slot-d2" class="btn-ghost" type="button">2日目</button>
+          </div>
+        </div>
+
+        <div class="guide-summary-box mt-sm">
+          <div class="row-between">
+            <strong id="guide-status-heading">案内状況(案内中 なし)</strong>
+            <button id="btn-clear-guiding" class="btn-sub btn-sm" type="button">案内中解除</button>
+          </div>
+        </div>
+
+        <div class="bulk-slot-bar mt-sm">
+          <strong id="bulk-slot-label">1日目販売分</strong>
+          <div class="row-gap">
+            <button id="btn-bulk-end-day" class="btn-warn btn-sm" type="button">終了</button>
+            <button id="btn-bulk-release-day" class="btn-sub btn-sm" type="button">解除</button>
+          </div>
+        </div>
+
+        <ul id="admin-slot-list" class="plain-list"></ul>
       </div>
     </section>
 
@@ -103,30 +136,10 @@
       </div>
 
       <div id="admin-main-box" class="hidden">
-        <div class="mode-switch" style="grid-template-columns: repeat(4, 1fr);">
+        <div class="mode-switch" style="grid-template-columns: repeat(3, 1fr);">
           <button class="mode-btn active" data-admin-tab="manage" type="button">管理</button>
-          <button class="mode-btn" data-admin-tab="slots" type="button">枠制御</button>
           <button class="mode-btn" data-admin-tab="stats" type="button">集計</button>
           <button class="mode-btn" data-admin-tab="invite" type="button">招待券</button>
-        </div>
-
-        <!-- グループ枠制御 -->
-        <div id="admin-tab-slots" class="admin-pane hidden">
-          <div class="row-between">
-            <span class="sec-label">グループ枠制御</span>
-            <div class="row-gap">
-              <button id="btn-slot-d1" class="btn-ghost active" type="button">1日目</button>
-              <button id="btn-slot-d2" class="btn-ghost" type="button">2日目</button>
-            </div>
-          </div>
-          <div class="bulk-slot-bar mt-sm">
-            <span id="bulk-slot-label" class="muted">1日目販売分一斉操作</span>
-            <div class="row-gap">
-              <button id="btn-bulk-end-day" class="btn-warn btn-sm" type="button">一斉終了</button>
-              <button id="btn-bulk-release-day" class="btn-sub btn-sm" type="button">一斉解除</button>
-            </div>
-          </div>
-          <ul id="admin-slot-list" class="plain-list"></ul>
         </div>
 
         <!-- 集計 -->

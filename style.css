@@ -80,10 +80,51 @@ h1 {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-summary-box {
   background: var(--surface);
   border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.guide-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
+.guide-badge.is-guiding {
+  background: rgba(56, 189, 248, 0.2);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.guide-badge.is-lineup {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.guide-badge.is-paused {
+  background: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.45);
 }
 
 #toast-container {
@@ -286,7 +327,6 @@ button:active {
   flex-shrink: 0;
 }
 
-/* iPhoneロック解除風テンキー */
 .ios-lock-screen {
   display: flex;
   flex-direction: column;

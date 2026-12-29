@@ -14,6 +14,7 @@ const STORAGE_KEYS = {
   adminTab: "tm_admin_tab",
   adminUnlocked: "tm_admin_unlocked",
   adminEverEntered: "tm_admin_ever_entered",
+  guidePausedSlot: "tm_guide_paused_slot",
 };
 
 let currentRole = null;
@@ -21,6 +22,9 @@ let adminUnlocked = false;
 let adminEverEntered = false;
 let currentAdminTab = "manage";
 let slotDayView = "day1";
+let latestSlotsMap = {};
+let pausedGuidingSlotCode = null;
+let guideBusy = false;
 
 let passcodeInput = "";
 let passcodeChecking = false;
@@ -247,10 +251,10 @@ function lockViewportZoom() {
 function saveSessionState() {
   try {
     const safeRole =
-      currentRole && ["reception", "entry", "reentry", "admin"].includes(currentRole)
+      currentRole && ["reception", "entry", "guide_control", "reentry", "admin"].includes(currentRole)
         ? currentRole
         : "";
-    const safeTab = ["manage", "slots", "stats", "invite"].includes(currentAdminTab)
+    const safeTab = ["manage", "stats", "invite"].includes(currentAdminTab)
       ? currentAdminTab
       : "manage";
     const safeUnlocked = adminUnlocked ? "1" : "0";
@@ -259,6 +263,11 @@ function saveSessionState() {
     else sessionStorage.removeItem(STORAGE_KEYS.role);
     sessionStorage.setItem(STORAGE_KEYS.adminTab, safeTab);
     sessionStorage.setItem(STORAGE_KEYS.adminUnlocked, safeUnlocked);
+    if (pausedGuidingSlotCode) {
+      sessionStorage.setItem(STORAGE_KEYS.guidePausedSlot, pausedGuidingSlotCode);
+    } else {
+      sessionStorage.removeItem(STORAGE_KEYS.guidePausedSlot);
+    }
   } catch (_) {
     try {
       sessionStorage.clear();
@@ -281,31 +290,42 @@ function saveAdminEverEntered() {
   } catch (_) {}
 }
 
+function showSection(sectionId) {
+  ["view-role", "view-guide", "view-work", "view-admin"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", id === sectionId);
+  });
+}
+
 function restoreSessionState() {
   adminEverEntered = loadAdminEverEntered();
   try {
     const savedRole = sessionStorage.getItem(STORAGE_KEYS.role);
     const savedTab = sessionStorage.getItem(STORAGE_KEYS.adminTab);
     const savedUnlocked = sessionStorage.getItem(STORAGE_KEYS.adminUnlocked) === "1";
+    const savedPaused = sessionStorage.getItem(STORAGE_KEYS.guidePausedSlot);
 
-    if (savedTab && ["manage", "slots", "stats", "invite"].includes(savedTab)) {
+    if (savedTab && ["manage", "stats", "invite"].includes(savedTab)) {
       currentAdminTab = savedTab;
     }
     adminUnlocked = savedUnlocked;
+    pausedGuidingSlotCode = savedPaused || null;
 
-    if (savedRole && ["reception", "entry", "reentry", "admin"].includes(savedRole)) {
+    if (savedRole && ["reception", "entry", "guide_control", "reentry", "admin"].includes(savedRole)) {
       currentRole = savedRole;
-      document.getElementById("view-role").classList.remove("active");
       document.getElementById("btn-back-role").classList.remove("hidden");
 
       if (savedRole === "admin") {
-        document.getElementById("view-work").classList.remove("active");
-        document.getElementById("view-admin").classList.add("active");
+        showSection("view-admin");
         syncAdminLockView();
         if (adminUnlocked) switchAdminTab(currentAdminTab);
+      } else if (savedRole === "guide_control") {
+        showSection("view-guide");
+        updateBulkSlotBar();
+        fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
+        updateScannerAndBottomPanels();
       } else {
-        document.getElementById("view-admin").classList.remove("active");
-        document.getElementById("view-work").classList.add("active");
+        showSection("view-work");
         renderWorkPanel();
         updateScannerAndBottomPanels();
       }
@@ -414,6 +434,7 @@ function buildSlotDefinitions() {
     const em = String(endMin % 60).padStart(2, "0");
     day1.push({
       slotCode: `D1_${sh}${sm}`,
+      dayNumber: 1,
       label: `1日目 ${sh}:${sm}〜${eh}:${em}`,
     });
   }
@@ -428,6 +449,7 @@ function buildSlotDefinitions() {
     const em = String(endMin % 60).padStart(2, "0");
     day2.push({
       slotCode: `D2_${sh}${sm}`,
+      dayNumber: 2,
       label: `2日目 ${sh}:${sm}〜${eh}:${em}`,
     });
   }
@@ -527,13 +549,17 @@ function getTargetSlotDefs(dayView) {
   return DAY2_SLOTS;
 }
 
+function getSameDaySlotList(slotCode) {
+  if (typeof slotCode === "string" && slotCode.startsWith("D2_")) {
+    return DAY2_SLOTS;
+  }
+  return DAY1_SLOTS;
+}
+
 function updateBulkSlotBar() {
   const labelEl = document.getElementById("bulk-slot-label");
   if (!labelEl) return;
-  labelEl.textContent =
-    slotDayView === "day1"
-      ? "1日目販売分（1日目〜2日目2枠）"
-      : "2日目販売分（2日目全枠）";
+  labelEl.textContent = slotDayView === "day1" ? "1日目販売分" : "2日目販売分";
 }
 
 function getEffectiveGroupCap(slotData) {
@@ -609,12 +635,6 @@ async function stopHtml5QrInternal() {
     } catch (_) {}
     cameraRunning = false;
   }
-}
-
-async function stopHtml5Qr() {
-  return runScannerTransition(async () => {
-    await stopHtml5QrInternal();
-  });
 }
 
 async function ensureHtml5Qr() {
@@ -836,7 +856,6 @@ function renderTicketDetailList(ticketId = "", data = null, groupInfo = null) {
     `時間枠: ${slotText}`,
   ];
 
-  // 招待券をスキャンした場合に限り名前を表示（半角スペース＋様）
   if (isInvitationItem(data)) {
     const honorific = formatGuestHonorific(getInvitationGuestName(data));
     if (honorific) {
@@ -844,7 +863,6 @@ function renderTicketDetailList(ticketId = "", data = null, groupInfo = null) {
     }
   }
 
-  // 一般券をスキャンした場合にグループ人数を表示
   if (getItemTicketType(data) === "normal") {
     const peopleCount = getGroupPeopleCount(groupInfo);
     if (peopleCount > 0) {
@@ -1018,9 +1036,7 @@ async function showRoleMenu() {
   document.getElementById("btn-back-role").classList.add("hidden");
   document.getElementById("scanner-section").classList.add("hidden");
   document.getElementById("admin-qr-panel").classList.add("hidden");
-  document.getElementById("view-work").classList.remove("active");
-  document.getElementById("view-admin").classList.remove("active");
-  document.getElementById("view-role").classList.add("active");
+  showSection("view-role");
 }
 
 function selectRole(role) {
@@ -1031,17 +1047,19 @@ function selectRole(role) {
   releaseAdminManageMemory();
   saveSessionState();
 
-  document.getElementById("view-role").classList.remove("active");
   document.getElementById("btn-back-role").classList.remove("hidden");
 
   if (role === "admin") {
-    document.getElementById("view-work").classList.remove("active");
-    document.getElementById("view-admin").classList.add("active");
+    showSection("view-admin");
     syncAdminLockView();
     if (adminUnlocked) switchAdminTab(currentAdminTab);
+  } else if (role === "guide_control") {
+    showSection("view-guide");
+    updateBulkSlotBar();
+    fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
+    updateScannerAndBottomPanels();
   } else {
-    document.getElementById("view-admin").classList.remove("active");
-    document.getElementById("view-work").classList.add("active");
+    showSection("view-work");
     renderWorkPanel();
     updateScannerAndBottomPanels();
   }
@@ -1063,11 +1081,7 @@ function switchAdminTab(tab) {
     pane.classList.add("hidden");
   });
 
-  if (tab === "slots") {
-    document.getElementById("admin-tab-slots").classList.remove("hidden");
-    updateBulkSlotBar();
-    fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
-  } else if (tab === "stats") {
+  if (tab === "stats") {
     document.getElementById("admin-tab-stats").classList.remove("hidden");
     fetchAndRenderStatsOnce().catch((err) => showErrorBanner(err, "集計の取得に失敗しました。"));
   } else if (tab === "invite") {
@@ -1371,22 +1385,6 @@ async function onReentryScan(ticketId, data, groupInfo) {
   }
 }
 
-async function commitReentry({ forceLost = false } = {}) {
-  if (scannedEntryTickets.length === 0) {
-    throw new Error("再入場対象のチケットがありません。");
-  }
-
-  await apiPost("/api/reentry/commit", {
-    ticketIds: scannedEntryTickets.map((x) => x.ticketId),
-    groupDocId: currentGroupDoc?.id || null,
-    forceLost,
-  });
-
-  playConfirmSound();
-  releaseWorkMemory();
-  setBanner("ok", forceLost ? "紛失対応で再入場許可" : "再入場を許可しました");
-}
-
 function validateMergeTargetGroup(gData, srcTicketData) {
   if (isDay3Invitation(srcTicketData)) {
     throw new Error("3日目の招待券はグループに組み込めません。");
@@ -1418,7 +1416,7 @@ function validateMergeTargetGroup(gData, srcTicketData) {
   }
 }
 
-// ④ 管理者 - 管理
+// 管理者 - 管理
 async function onAdminManageScan(ticketId, data, groupInfo) {
   if (inspectedTicket && adminManageMode === "merge") {
     const srcData = inspectedTicket.data;
@@ -1521,17 +1519,100 @@ async function mergeIntoSelectedGroup() {
   setBanner("ok", "グループに組み込みました");
 }
 
-// 管理者 - 枠制御
+// 案内状況（一時停止中も整列案内を維持・前後どこへでも移動可能）＆枠制御
+function findActiveGuidingSlotCode(slotsMap) {
+  const allOrdered = [...DAY1_SLOTS, ...DAY2_SLOTS];
+  for (const item of allOrdered) {
+    const s = slotsMap[item.slotCode] || {};
+    if (Boolean(s?.isGuiding ?? s?.is_guiding)) {
+      return item.slotCode;
+    }
+  }
+  return null;
+}
+
+function getGuideAnchorSlotCode(slotsMap) {
+  const activeCode = findActiveGuidingSlotCode(slotsMap);
+  if (activeCode) return activeCode;
+  if (pausedGuidingSlotCode) return pausedGuidingSlotCode;
+  return null;
+}
+
+function getGuidePhaseForSlot(code, slotsMap) {
+  const activeCode = findActiveGuidingSlotCode(slotsMap);
+  const anchorCode = getGuideAnchorSlotCode(slotsMap);
+
+  if (!anchorCode) {
+    return { label: "案内前", badgeClass: "" };
+  }
+
+  if (code === activeCode) {
+    return { label: "案内中", badgeClass: "is-guiding" };
+  }
+
+  if (!activeCode && code === pausedGuidingSlotCode) {
+    return { label: "案内一時停止", badgeClass: "is-paused" };
+  }
+
+  const sameDayList = getSameDaySlotList(anchorCode);
+  const anchorIdx = sameDayList.findIndex((d) => d.slotCode === anchorCode);
+  const targetIdx = sameDayList.findIndex((d) => d.slotCode === code);
+
+  if (anchorIdx !== -1 && targetIdx !== -1) {
+    if (targetIdx < anchorIdx) {
+      return { label: "案内終了", badgeClass: "" };
+    }
+    if (targetIdx === anchorIdx + 1 || targetIdx === anchorIdx + 2) {
+      return { label: "整列案内", badgeClass: "is-lineup" };
+    }
+    return { label: "案内前", badgeClass: "" };
+  }
+
+  const globalOrder = [...DAY1_SLOTS, ...DAY2_SLOTS];
+  const globalAnchorIdx = globalOrder.findIndex((d) => d.slotCode === anchorCode);
+  const globalTargetIdx = globalOrder.findIndex((d) => d.slotCode === code);
+  if (globalAnchorIdx !== -1 && globalTargetIdx !== -1 && globalTargetIdx < globalAnchorIdx) {
+    return { label: "案内終了", badgeClass: "" };
+  }
+  return { label: "案内前", badgeClass: "" };
+}
+
+function updateGuideSummaryText() {
+  const headingEl = document.getElementById("guide-status-heading");
+  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
+
+  if (!headingEl) return;
+
+  if (activeCode) {
+    headingEl.textContent = `案内状況(案内中 ${formatSlotLabel(activeCode)})`;
+    return;
+  }
+
+  if (pausedGuidingSlotCode) {
+    headingEl.textContent = `案内状況(案内一時停止 ${formatSlotLabel(pausedGuidingSlotCode)})`;
+    return;
+  }
+
+  headingEl.textContent = "案内状況(案内中 なし)";
+}
+
 async function fetchAndRenderSlotsOnce() {
   updateBulkSlotBar();
   const res = await apiGet("/api/admin/slots");
-  renderSlotControlList(res.slots || {});
+  latestSlotsMap = res.slots || {};
+  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
+  if (activeCode) {
+    pausedGuidingSlotCode = null;
+    saveSessionState();
+  }
+  renderSlotControlList(latestSlotsMap);
 }
 
 function renderSlotControlList(slotsMap) {
   const ul = document.getElementById("admin-slot-list");
   ul.innerHTML = "";
   const defs = getTargetSlotDefs(slotDayView);
+  const activeGuidingCode = findActiveGuidingSlotCode(slotsMap);
 
   for (const def of defs) {
     const code = def.slotCode;
@@ -1541,12 +1622,32 @@ function renderSlotControlList(slotsMap) {
     const ended = Boolean(s.forceEnded ?? s.force_ended);
     const isFull = groupCount >= groupCap;
 
+    const isGuiding = code === activeGuidingCode;
+    const isPaused = !activeGuidingCode && code === pausedGuidingSlotCode;
+    const { label: guideLabel, badgeClass: guideBadgeCls } = getGuidePhaseForSlot(code, slotsMap);
+
+    const btnText = isGuiding
+      ? "案内中"
+      : isPaused
+      ? "案内一時停止"
+      : "案内中にする";
+
     const li = document.createElement("li");
     li.className = "slot-row-item";
     li.innerHTML = `
       <div class="row-between">
         <strong>${formatSlotLabel(code, s.label || def.label)}</strong>
         <span class="muted">現在 ${groupCount} / 上限 ${groupCap}（${ended ? "終了" : isFull ? "満枠" : "通常"}）</span>
+      </div>
+      <div class="guide-row-sub">
+        <span class="guide-badge ${guideBadgeCls}">${guideLabel}</span>
+        <button
+          type="button"
+          class="${isGuiding ? "btn-primary" : isPaused ? "btn-warn" : "btn-ghost"} btn-sm"
+          data-set-guiding="${code}"
+        >
+          ${btnText}
+        </button>
       </div>
       <div class="slot-controls">
         <div class="step-group">
@@ -1562,6 +1663,82 @@ function renderSlotControlList(slotsMap) {
       </div>
     `;
     ul.appendChild(li);
+  }
+
+  updateGuideSummaryText();
+}
+
+async function applyGuidingStateToServer(targetGuidingCode) {
+  const allOrdered = [...DAY1_SLOTS, ...DAY2_SLOTS];
+
+  // 先にターゲット枠を true にしてから他の枠を false にし、途中の状態ズレを防ぐ
+  if (targetGuidingCode) {
+    await apiPost("/api/admin/slots/update", {
+      slotCode: targetGuidingCode,
+      isGuiding: true,
+    });
+  }
+
+  for (const item of allOrdered) {
+    if (item.slotCode === targetGuidingCode) continue;
+    const s = latestSlotsMap[item.slotCode] || {};
+    const prevGuiding = Boolean(s?.isGuiding ?? s?.is_guiding);
+    if (prevGuiding) {
+      await apiPost("/api/admin/slots/update", {
+        slotCode: item.slotCode,
+        isGuiding: false,
+      });
+    }
+  }
+}
+
+async function setSingleGuidingSlot(targetCode) {
+  if (guideBusy) return;
+  guideBusy = true;
+
+  try {
+    const freshRes = await apiGet("/api/admin/slots");
+    latestSlotsMap = freshRes.slots || latestSlotsMap;
+    const currentActiveCode = findActiveGuidingSlotCode(latestSlotsMap);
+
+    // すでに「案内中」の枠をもう一度押したら「案内一時停止」にする
+    if (currentActiveCode === targetCode) {
+      await applyGuidingStateToServer(null);
+      pausedGuidingSlotCode = targetCode;
+      saveSessionState();
+      await fetchAndRenderSlotsOnce();
+      playConfirmSound();
+      setBanner("ok", `${formatSlotLabel(targetCode)} を「案内一時停止」にしました`);
+      return;
+    }
+
+    // 2個前・3個前など上の枠でも、下でも、一時停止中の枠でも、押した枠を「案内中」にする
+    await applyGuidingStateToServer(targetCode);
+    pausedGuidingSlotCode = null;
+    saveSessionState();
+    await fetchAndRenderSlotsOnce();
+    playConfirmSound();
+    setBanner("ok", `${formatSlotLabel(targetCode)} を「案内中」にしました`);
+  } finally {
+    guideBusy = false;
+  }
+}
+
+async function clearAllGuidingSlots() {
+  if (guideBusy) return;
+  guideBusy = true;
+
+  try {
+    const freshRes = await apiGet("/api/admin/slots");
+    latestSlotsMap = freshRes.slots || latestSlotsMap;
+    await applyGuidingStateToServer(null);
+    pausedGuidingSlotCode = null;
+    saveSessionState();
+    await fetchAndRenderSlotsOnce();
+    playConfirmSound();
+    setBanner("ok", "「案内中」を解除しました");
+  } finally {
+    guideBusy = false;
   }
 }
 
@@ -1587,12 +1764,14 @@ async function saveSlotGroupCount(code) {
 
   await apiPost("/api/admin/slots/update", { slotCode: code, groupCap: rounded });
   await fetchAndRenderSlotsOnce();
+  playConfirmSound();
   setBanner("ok", `${formatSlotLabel(code)} グループ上限 ${rounded} 保存`);
 }
 
 async function setSlotForceEnded(code, forceEnded) {
   await apiPost("/api/admin/slots/update", { slotCode: code, forceEnded });
   await fetchAndRenderSlotsOnce();
+  playConfirmSound();
   setBanner("ok", `${formatSlotLabel(code)} ${forceEnded ? "終了" : "解除"}`);
 }
 
@@ -1606,7 +1785,8 @@ async function setTargetDaySlotsForceEnded(forceEnded) {
     });
   }
   await fetchAndRenderSlotsOnce();
-  setBanner("ok", `${dayLabel}を${forceEnded ? "一斉終了" : "一斉解除"}しました`);
+  playConfirmSound();
+  setBanner("ok", `${dayLabel}を${forceEnded ? "終了" : "解除"}しました`);
 }
 
 // 管理者 - 集計
@@ -1914,11 +2094,19 @@ document.getElementById("btn-slot-d2").addEventListener("click", () => {
   fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
 });
 
+document.getElementById("btn-clear-guiding").addEventListener("click", async () => {
+  try {
+    await clearAllGuidingSlots();
+  } catch (err) {
+    showErrorBanner(err, "案内中の解除に失敗しました。");
+  }
+});
+
 document.getElementById("btn-bulk-end-day").addEventListener("click", async () => {
   try {
     await setTargetDaySlotsForceEnded(true);
   } catch (err) {
-    showErrorBanner(err, "一斉終了に失敗しました。");
+    showErrorBanner(err, "終了に失敗しました。");
   }
 });
 
@@ -1926,12 +2114,17 @@ document.getElementById("btn-bulk-release-day").addEventListener("click", async 
   try {
     await setTargetDaySlotsForceEnded(false);
   } catch (err) {
-    showErrorBanner(err, "一斉解除に失敗しました。");
+    showErrorBanner(err, "解除に失敗しました。");
   }
 });
 
 document.getElementById("admin-slot-list").addEventListener("click", async (e) => {
   try {
+    const guideBtn = e.target.closest("[data-set-guiding]");
+    if (guideBtn) {
+      await setSingleGuidingSlot(guideBtn.dataset.setGuiding);
+      return;
+    }
     const downBtn = e.target.closest("[data-step-down]");
     if (downBtn) {
       stepGroupCountInput(downBtn.dataset.stepDown, -1);
