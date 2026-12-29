@@ -766,6 +766,20 @@ function isSlotClosed(slotData, slotCode = "") {
   return false;
 }
 
+// 終了している時間枠かどうかの判定（案内終了枠 または 当日の案内終了済み）
+function isSlotFinishedForReception(slotCode, slotsMap = latestSlotsMap) {
+  if (!slotCode) return false;
+  const dayMatch = typeof slotCode === "string" && slotCode.match(/^D([12])_/);
+  if (dayMatch) {
+    const dayNum = Number(dayMatch[1]);
+    if (isGuideEndedForDay(dayNum, slotsMap)) {
+      return true;
+    }
+  }
+  const phase = getGuidePhaseForSlot(slotCode, slotsMap);
+  return phase.label === "案内終了";
+}
+
 // 運営状況（受付開始・終了 / 案内開始・終了）
 function isReceptionOpenForDay(dayNumber, slotsMap = latestSlotsMap) {
   const code = Number(dayNumber) === 2 ? "D2_RECEPTION" : "D1_RECEPTION";
@@ -1536,7 +1550,7 @@ async function handleScan(rawQr) {
     const ticketData = info.ticket;
 
     if (currentRole === "reception") {
-      await onReceptionScan(docId, ticketData, info.slot || null);
+      await onReceptionScan(docId, ticketData, info.slot || null, info.slots || null);
       playScanSound();
     } else if (currentRole === "entry") {
       await onEntryScan(docId, ticketData, info.group || null);
@@ -1560,7 +1574,7 @@ async function handleScan(rawQr) {
 }
 
 // ① 受付
-async function onReceptionScan(ticketId, data, slotInfo) {
+async function onReceptionScan(ticketId, data, slotInfo, inlineSlotsMap = null) {
   if (data.ticketType !== "normal") {
     throw new Error("この機能は一般チケットのみ対象です。");
   }
@@ -1581,13 +1595,21 @@ async function onReceptionScan(ticketId, data, slotInfo) {
     );
   }
 
+  let slotsMap = inlineSlotsMap || latestSlotsMap;
+  if (!slotsMap || Object.keys(slotsMap).length === 0) {
+    const slotRes = await apiGet("/api/admin/slots");
+    slotsMap = slotRes.slots || {};
+    latestSlotsMap = slotsMap;
+  }
+
+  if (isSlotFinishedForReception(data.slotCode, slotsMap)) {
+    throw new Error(
+      `終了している時間（${formatSlotLabel(data.slotCode, data.slotLabel)}）のため受付できません。`
+    );
+  }
+
   if (!receptionSlotCache || receptionSlotCode !== data.slotCode) {
-    if (!slotInfo) {
-      const slotRes = await apiGet("/api/admin/slots");
-      receptionSlotCache = slotRes.slots?.[data.slotCode] || null;
-    } else {
-      receptionSlotCache = slotInfo;
-    }
+    receptionSlotCache = slotInfo || slotsMap?.[data.slotCode] || null;
   }
 
   if (isSlotClosed(receptionSlotCache, data.slotCode)) {
@@ -1604,6 +1626,15 @@ async function commitReception() {
   if (receptionItems.length === 0 || !receptionSlotCode) {
     throw new Error("受付対象のチケットがありません。");
   }
+
+  const slotRes = await apiGet("/api/admin/slots");
+  latestSlotsMap = slotRes.slots || latestSlotsMap;
+  if (isSlotFinishedForReception(receptionSlotCode, latestSlotsMap)) {
+    throw new Error(
+      `終了している時間枠（${formatSlotLabel(receptionSlotCode)}）のため受付できません。`
+    );
+  }
+
   const addCount = receptionItems.length;
   const payload = {
     slotCode: receptionSlotCode,
