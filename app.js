@@ -590,6 +590,7 @@ function buildSlotDefinitions() {
 }
 
 const { day1: DAY1_SLOTS, day2: DAY2_SLOTS } = buildSlotDefinitions();
+const ALL_SLOTS_ORDERED = [...DAY1_SLOTS, ...DAY2_SLOTS];
 
 const SLOT_LABEL_MAP = new Map([
   ...DAY1_SLOTS.map((s) => [s.slotCode, s.label]),
@@ -701,9 +702,36 @@ function getEffectiveGroupCap(slotData) {
   return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 0;
 }
 
-function isSlotClosed(slotData) {
+function isSlotReceptionEnded(slotData, dayNumber = null, slotsMap = latestSlotsMap) {
   if (!slotData) return true;
   if (Boolean(slotData.forceEnded ?? slotData.force_ended)) return true;
+
+  if (dayNumber === 1 || dayNumber === 2) {
+    const recOpen = isReceptionOpenForDay(dayNumber, slotsMap);
+    const groupCap = getEffectiveGroupCap(slotData);
+    if (!recOpen && groupCap <= 0) return true;
+  }
+
+  const groupCap = getEffectiveGroupCap(slotData);
+  const currentGroups = Number(slotData.groupCount ?? slotData.group_count ?? 0);
+  if (groupCap > 0 && currentGroups >= groupCap) return true;
+
+  return false;
+}
+
+function isSlotClosed(slotData, slotCode = "") {
+  if (!slotData) return true;
+  if (Boolean(slotData.forceEnded ?? slotData.force_ended)) return true;
+
+  const dayNum =
+    typeof slotCode === "string" && slotCode.startsWith("D2_")
+      ? 2
+      : typeof slotCode === "string" && slotCode.startsWith("D1_")
+      ? 1
+      : null;
+  if (dayNum && isSlotReceptionEnded(slotData, dayNum, latestSlotsMap)) {
+    return true;
+  }
 
   const groupCap = getEffectiveGroupCap(slotData);
   const currentGroups = Number(slotData.groupCount ?? slotData.group_count ?? 0);
@@ -712,7 +740,7 @@ function isSlotClosed(slotData) {
   return false;
 }
 
-// 運営状況（受付開始/終了・案内終了/終了解除）
+// 運営状況（受付開始・終了 / 案内開始・終了）
 function isReceptionOpenForDay(dayNumber, slotsMap = latestSlotsMap) {
   const code = Number(dayNumber) === 2 ? "D2_RECEPTION" : "D1_RECEPTION";
   const marker = slotsMap?.[code];
@@ -753,7 +781,7 @@ function renderOperationPanel(slotsMap = latestSlotsMap) {
     const recEndBtn = document.getElementById(`btn-rec-end-d${day}`);
 
     if (recBadge) {
-      recBadge.textContent = recOpen ? "受付中" : "終了";
+      recBadge.textContent = recOpen ? "受付中" : "受付終了";
       recBadge.className = recOpen ? "guide-badge is-active" : "guide-badge is-ended";
     }
     if (recStartBtn) recStartBtn.disabled = operationBusy || recOpen;
@@ -764,7 +792,7 @@ function renderOperationPanel(slotsMap = latestSlotsMap) {
     const guideEndBtn = document.getElementById(`btn-guide-end-d${day}`);
 
     if (guideBadge) {
-      guideBadge.textContent = guideEnded ? "案内終了" : "案内中・未終了";
+      guideBadge.textContent = guideEnded ? "終了中" : "案内中・未終了";
       guideBadge.className = guideEnded ? "guide-badge is-ended" : "guide-badge is-active";
     }
     if (guideStartBtn) guideStartBtn.disabled = operationBusy || !guideEnded;
@@ -799,7 +827,9 @@ async function updateDayReception(dayNumber, receptionOpen) {
     playConfirmSound();
     setBanner(
       "ok",
-      `${day}日目の受付を${receptionOpen ? "開始" : "終了"}しました`
+      receptionOpen
+        ? `${day}日目の受付を開始しました`
+        : `${day}日目の受付を終了しました`
     );
   } finally {
     operationBusy = false;
@@ -828,7 +858,9 @@ async function updateDayGuideEnded(dayNumber, guideEnded) {
     playConfirmSound();
     setBanner(
       "ok",
-      `${day}日目の案内を${guideEnded ? "終了に設定" : "開始（終了解除）"}しました`
+      guideEnded
+        ? `${day}日目の案内を終了しました`
+        : `${day}日目の案内を開始（終了解除）しました`
     );
   } finally {
     operationBusy = false;
@@ -1532,7 +1564,7 @@ async function onReceptionScan(ticketId, data, slotInfo) {
     }
   }
 
-  if (isSlotClosed(receptionSlotCache)) {
+  if (isSlotClosed(receptionSlotCache, data.slotCode)) {
     throw new Error("グループ上限に達しているか、受付終了の時間枠のため登録できません。");
   }
 
@@ -1564,6 +1596,27 @@ async function getCurrentGuidingSlotCodeFromApi() {
   return findActiveGuidingSlotCode(latestSlotsMap);
 }
 
+// 案内中の前後1枠ずつまで許可する判定
+function isTicketAllowedForGuidingSlot(ticketSlotCode, activeGuidingCode) {
+  if (!activeGuidingCode || !ticketSlotCode) return false;
+  if (ticketSlotCode === activeGuidingCode) return true;
+
+  const sameDayList = getSameDaySlotList(activeGuidingCode);
+  const anchorIdx = sameDayList.findIndex((d) => d.slotCode === activeGuidingCode);
+  const targetIdx = sameDayList.findIndex((d) => d.slotCode === ticketSlotCode);
+  if (anchorIdx !== -1 && targetIdx !== -1) {
+    return Math.abs(targetIdx - anchorIdx) <= 1;
+  }
+
+  const globalAnchorIdx = ALL_SLOTS_ORDERED.findIndex((d) => d.slotCode === activeGuidingCode);
+  const globalTargetIdx = ALL_SLOTS_ORDERED.findIndex((d) => d.slotCode === ticketSlotCode);
+  if (globalAnchorIdx !== -1 && globalTargetIdx !== -1) {
+    return Math.abs(globalTargetIdx - globalAnchorIdx) <= 1;
+  }
+
+  return false;
+}
+
 // ② 入場
 async function onEntryScan(ticketId, data, groupInfo) {
   if (!["active", "re_entry_allowed"].includes(data.status)) {
@@ -1577,7 +1630,7 @@ async function onEntryScan(ticketId, data, groupInfo) {
 
   if (isFirstTicket && !isSlotExempt) {
     const activeGuidingCode = await getCurrentGuidingSlotCodeFromApi();
-    if (!activeGuidingCode || !data.slotCode || data.slotCode !== activeGuidingCode) {
+    if (!isTicketAllowedForGuidingSlot(data.slotCode, activeGuidingCode)) {
       playScanSound();
       const targetLabel = data.slotCode
         ? formatSlotLabel(data.slotCode, data.slotLabel)
@@ -1822,10 +1875,9 @@ async function mergeIntoSelectedGroup() {
   setBanner("ok", "グループに組み込みました");
 }
 
-// 案内状況（D1の isPaused を使用・一時停止中も整列案内を維持・前後どこへでも移動可能）＆枠制御
+// 案内状況（案内中より前の時間帯を「案内終了」扱い・整列案内は直後の1枠のみ）
 function findActiveGuidingSlotCode(slotsMap) {
-  const allOrdered = [...DAY1_SLOTS, ...DAY2_SLOTS];
-  for (const item of allOrdered) {
+  for (const item of ALL_SLOTS_ORDERED) {
     const s = slotsMap[item.slotCode] || {};
     if (Boolean(s?.isGuiding ?? s?.is_guiding)) {
       return item.slotCode;
@@ -1835,8 +1887,7 @@ function findActiveGuidingSlotCode(slotsMap) {
 }
 
 function findPausedGuidingSlotCode(slotsMap) {
-  const allOrdered = [...DAY1_SLOTS, ...DAY2_SLOTS];
-  for (const item of allOrdered) {
+  for (const item of ALL_SLOTS_ORDERED) {
     const s = slotsMap[item.slotCode] || {};
     if (Boolean(s?.isPaused ?? s?.is_paused)) {
       return item.slotCode;
@@ -1868,19 +1919,18 @@ function getGuidePhaseForSlot(code, slotsMap) {
 
   if (anchorIdx !== -1 && targetIdx !== -1) {
     if (targetIdx < anchorIdx) {
-      return { label: "案内終了", badgeClass: "" };
+      return { label: "案内終了", badgeClass: "is-ended" };
     }
-    if (targetIdx === anchorIdx + 1 || targetIdx === anchorIdx + 2) {
+    if (targetIdx === anchorIdx + 1) {
       return { label: "整列案内", badgeClass: "is-lineup" };
     }
     return { label: "案内前", badgeClass: "" };
   }
 
-  const globalOrder = [...DAY1_SLOTS, ...DAY2_SLOTS];
-  const globalAnchorIdx = globalOrder.findIndex((d) => d.slotCode === anchorCode);
-  const globalTargetIdx = globalOrder.findIndex((d) => d.slotCode === code);
+  const globalAnchorIdx = ALL_SLOTS_ORDERED.findIndex((d) => d.slotCode === anchorCode);
+  const globalTargetIdx = ALL_SLOTS_ORDERED.findIndex((d) => d.slotCode === code);
   if (globalAnchorIdx !== -1 && globalTargetIdx !== -1 && globalTargetIdx < globalAnchorIdx) {
-    return { label: "案内終了", badgeClass: "" };
+    return { label: "案内終了", badgeClass: "is-ended" };
   }
   return { label: "案内前", badgeClass: "" };
 }
@@ -1936,8 +1986,9 @@ function renderSlotControlList(slotsMap) {
     const s = slotsMap[code] || {};
     const groupCount = Number(s.groupCount ?? s.group_count ?? 0);
     const groupCap = getEffectiveGroupCap(s);
-    const ended = Boolean(s.forceEnded ?? s.force_ended);
-    const isFull = groupCount >= groupCap;
+    const isFull = groupCap > 0 && groupCount >= groupCap;
+    const receptionEnded = isSlotReceptionEnded(s, def.dayNumber, slotsMap);
+    const stateLabel = receptionEnded ? "受付終了" : isFull ? "満枠" : "通常";
 
     const isGuiding = code === activeGuidingCode;
     const isPaused = !activeGuidingCode && code === pausedCode;
@@ -1954,7 +2005,7 @@ function renderSlotControlList(slotsMap) {
     li.innerHTML = `
       <div class="row-between">
         <strong>${formatSlotLabel(code, s.label || def.label)}</strong>
-        <span class="muted">現在 ${groupCount} / 上限 ${groupCap}（${ended ? "終了" : isFull ? "満枠" : "通常"}）</span>
+        <span class="muted">現在 ${groupCount} / 上限 ${groupCap}（${stateLabel}）</span>
       </div>
       <div class="guide-row-sub">
         <span class="guide-badge ${guideBadgeCls}">${guideLabel}</span>
@@ -1973,10 +2024,6 @@ function renderSlotControlList(slotsMap) {
           <button type="button" class="btn-sub btn-sm" data-step-up="${code}" aria-label="増やす">↑</button>
           <button type="button" class="btn-primary btn-sm" data-save-group="${code}">保存</button>
         </div>
-        <div class="row-gap">
-          <button type="button" class="btn-warn btn-sm" data-end-btn="${code}">終了</button>
-          <button type="button" class="btn-sub btn-sm" data-release-btn="${code}">解除</button>
-        </div>
       </div>
     `;
     ul.appendChild(li);
@@ -1994,7 +2041,6 @@ async function setSingleGuidingSlot(targetCode) {
     latestSlotsMap = freshRes.slots || latestSlotsMap;
     const currentActiveCode = findActiveGuidingSlotCode(latestSlotsMap);
 
-    // すでに「案内中」の枠をもう一度押したらD1の「案内一時停止」にする
     if (currentActiveCode === targetCode) {
       await apiPost("/api/admin/slots/update", {
         slotCode: targetCode,
@@ -2009,7 +2055,6 @@ async function setSingleGuidingSlot(targetCode) {
       return;
     }
 
-    // 別の枠を押したらその枠をD1の「案内中」に上書き更新する
     await apiPost("/api/admin/slots/update", {
       slotCode: targetCode,
       isGuiding: true,
@@ -2032,9 +2077,8 @@ async function clearAllGuidingSlots() {
   try {
     const freshRes = await apiGet("/api/admin/slots");
     latestSlotsMap = freshRes.slots || latestSlotsMap;
-    const allOrdered = [...DAY1_SLOTS, ...DAY2_SLOTS];
 
-    for (const item of allOrdered) {
+    for (const item of ALL_SLOTS_ORDERED) {
       const s = latestSlotsMap[item.slotCode] || {};
       const prevGuiding = Boolean(s?.isGuiding ?? s?.is_guiding);
       const prevPaused = Boolean(s?.isPaused ?? s?.is_paused);
@@ -2081,27 +2125,6 @@ async function saveSlotGroupCount(code) {
   await fetchAndRenderSlotsOnce();
   playConfirmSound();
   setBanner("ok", `${formatSlotLabel(code)} グループ上限 ${rounded} 保存`);
-}
-
-async function setSlotForceEnded(code, forceEnded) {
-  await apiPost("/api/admin/slots/update", { slotCode: code, forceEnded });
-  await fetchAndRenderSlotsOnce();
-  playConfirmSound();
-  setBanner("ok", `${formatSlotLabel(code)} ${forceEnded ? "終了" : "解除"}`);
-}
-
-async function setTargetDaySlotsForceEnded(forceEnded) {
-  const defs = getTargetSlotDefs(slotDayView);
-  const dayLabel = slotDayView === "day1" ? "1日目販売分" : "2日目販売分";
-  for (const def of defs) {
-    await apiPost("/api/admin/slots/update", {
-      slotCode: def.slotCode,
-      forceEnded,
-    });
-  }
-  await fetchAndRenderSlotsOnce();
-  playConfirmSound();
-  setBanner("ok", `${dayLabel}を${forceEnded ? "終了" : "解除"}しました`);
 }
 
 // 管理者 - 集計
@@ -2329,7 +2352,7 @@ document.querySelectorAll(".role-btn").forEach((btn) => {
   btn.addEventListener("click", () => selectRole(btn.dataset.role));
 });
 
-// 運営状況タブ：受付・案内の開始/終了
+// 運営状況タブ：受付開始/終了・案内開始/終了
 document.getElementById("btn-refresh-operation").addEventListener("click", () => {
   refreshOperationState()
     .then(() => setBanner("ok", "運営状況を更新しました"))
@@ -2488,22 +2511,6 @@ document.getElementById("btn-clear-guiding").addEventListener("click", async () 
   }
 });
 
-document.getElementById("btn-bulk-end-day").addEventListener("click", async () => {
-  try {
-    await setTargetDaySlotsForceEnded(true);
-  } catch (err) {
-    showErrorBanner(err, "終了に失敗しました。");
-  }
-});
-
-document.getElementById("btn-bulk-release-day").addEventListener("click", async () => {
-  try {
-    await setTargetDaySlotsForceEnded(false);
-  } catch (err) {
-    showErrorBanner(err, "解除に失敗しました。");
-  }
-});
-
 document.getElementById("admin-slot-list").addEventListener("click", async (e) => {
   try {
     const guideBtn = e.target.closest("[data-set-guiding]");
@@ -2524,16 +2531,6 @@ document.getElementById("admin-slot-list").addEventListener("click", async (e) =
     const saveBtn = e.target.closest("[data-save-group]");
     if (saveBtn) {
       await saveSlotGroupCount(saveBtn.dataset.saveGroup);
-      return;
-    }
-    const endBtn = e.target.closest("[data-end-btn]");
-    if (endBtn) {
-      await setSlotForceEnded(endBtn.dataset.endBtn, true);
-      return;
-    }
-    const releaseBtn = e.target.closest("[data-release-btn]");
-    if (releaseBtn) {
-      await setSlotForceEnded(releaseBtn.dataset.releaseBtn, false);
     }
   } catch (err) {
     showErrorBanner(err, "設定の保存に失敗しました。");

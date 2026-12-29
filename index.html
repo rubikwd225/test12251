@@ -62,10 +62,6 @@
 
         <div class="bulk-slot-bar mt-sm">
           <strong id="bulk-slot-label">1日目販売分</strong>
-          <div class="row-gap">
-            <button id="btn-bulk-end-day" class="btn-warn btn-sm" type="button">終了</button>
-            <button id="btn-bulk-release-day" class="btn-sub btn-sm" type="button">解除</button>
-          </div>
         </div>
 
         <ul id="admin-slot-list" class="plain-list"></ul>
@@ -146,7 +142,7 @@
         <!-- 管理 -->
         <div id="admin-tab-manage" class="admin-pane"></div>
 
-        <!-- 運営状況（受付・案内の開始/終了を日別・項目別に分離） -->
+        <!-- 運営状況（受付開始/終了・案内開始/終了） -->
         <div id="admin-tab-operation" class="admin-pane hidden">
           <div class="row-between">
             <span class="sec-label">運営状況</span>
@@ -160,7 +156,7 @@
             <div class="op-row">
               <div class="row-between">
                 <span class="op-label">受付</span>
-                <span id="badge-op-rec-d1" class="guide-badge">終了</span>
+                <span id="badge-op-rec-d1" class="guide-badge">受付終了</span>
               </div>
               <div class="op-btn-pair mt-sm">
                 <button id="btn-rec-start-d1" class="btn-op-start" type="button">受付開始</button>
@@ -187,7 +183,7 @@
             <div class="op-row">
               <div class="row-between">
                 <span class="op-label">受付</span>
-                <span id="badge-op-rec-d2" class="guide-badge">終了</span>
+                <span id="badge-op-rec-d2" class="guide-badge">受付終了</span>
               </div>
               <div class="op-btn-pair mt-sm">
                 <button id="btn-rec-start-d2" class="btn-op-start" type="button">受付開始</button>
