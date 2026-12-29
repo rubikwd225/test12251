@@ -91,6 +91,66 @@ h1 {
   padding: 12px;
 }
 
+.op-day-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.op-day-heading {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+  padding-bottom: 6px;
+}
+
+.op-row {
+  padding: 10px 0;
+  border-top: 1px dashed rgba(148, 163, 184, 0.12);
+}
+
+.op-label {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.op-btn-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-op-start,
+.btn-op-end {
+  padding: 10px;
+  font-size: 0.85rem;
+  border-radius: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-op-start {
+  background: var(--accent-2);
+  color: #fff;
+}
+
+.btn-op-end {
+  background: var(--accent);
+  color: #0b0f17;
+}
+
+button:disabled,
+button:disabled:hover,
+button:disabled:active {
+  opacity: 0.35;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
 .guide-row-sub {
   display: flex;
   flex-wrap: wrap;
@@ -109,7 +169,8 @@ h1 {
   color: #cbd5e1;
 }
 
-.guide-badge.is-guiding {
+.guide-badge.is-guiding,
+.guide-badge.is-active {
   background: rgba(56, 189, 248, 0.2);
   color: #38bdf8;
   border: 1px solid rgba(56, 189, 248, 0.45);
@@ -121,7 +182,8 @@ h1 {
   border: 1px solid rgba(245, 158, 11, 0.45);
 }
 
-.guide-badge.is-paused {
+.guide-badge.is-paused,
+.guide-badge.is-ended {
   background: rgba(148, 163, 184, 0.2);
   color: #e2e8f0;
   border: 1px solid rgba(148, 163, 184, 0.45);
@@ -183,7 +245,7 @@ h1 {
   cursor: pointer;
 }
 
-.role-btn:active {
+.role-btn:not(:disabled):active {
   background: #1a2334;
 }
 
@@ -213,18 +275,18 @@ h1 {
 
 .mode-switch {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
   margin-bottom: 12px;
 }
 
 .mode-btn {
-  padding: 11px 6px;
+  padding: 10px 4px;
   border-radius: 10px;
   background: var(--surface);
   color: var(--muted);
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -246,12 +308,12 @@ button {
   touch-action: manipulation;
 }
 
-button:active {
+button:not(:disabled):active {
   opacity: 0.85;
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  background: var(--accent-2);
   color: #fff;
 }
 
@@ -261,8 +323,8 @@ button:active {
 }
 
 .btn-warn {
-  background: linear-gradient(135deg, #d97706, var(--warn));
-  color: #fff;
+  background: var(--accent);
+  color: #0b0f17;
 }
 
 .btn-ghost {
@@ -396,7 +458,7 @@ button:active {
   transition: background-color 0.12s ease, transform 0.08s ease;
 }
 
-.keypad-btn:active,
+.keypad-btn:not(:disabled):active,
 .keypad-btn.is-pressed {
   background: rgba(255, 255, 255, 0.32);
   transform: scale(0.96);
@@ -434,7 +496,7 @@ button:active {
   justify-content: center;
 }
 
-.keypad-action:active,
+.keypad-action:not(:disabled):active,
 .keypad-action.is-pressed {
   background: rgba(255, 255, 255, 0.14);
 }

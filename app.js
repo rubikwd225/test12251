@@ -25,6 +25,7 @@ let slotDayView = "day1";
 let latestSlotsMap = {};
 let pausedGuidingSlotCode = null;
 let guideBusy = false;
+let operationBusy = false;
 
 let passcodeInput = "";
 let passcodeChecking = false;
@@ -385,7 +386,7 @@ function saveSessionState() {
       currentRole && ["reception", "entry", "guide_control", "reentry", "admin"].includes(currentRole)
         ? currentRole
         : "";
-    const safeTab = ["manage", "stats", "invite"].includes(currentAdminTab)
+    const safeTab = ["manage", "operation", "stats", "invite"].includes(currentAdminTab)
       ? currentAdminTab
       : "manage";
     const safeUnlocked = adminUnlocked ? "1" : "0";
@@ -436,7 +437,7 @@ function restoreSessionState() {
     const savedUnlocked = sessionStorage.getItem(STORAGE_KEYS.adminUnlocked) === "1";
     const savedPaused = sessionStorage.getItem(STORAGE_KEYS.guidePausedSlot);
 
-    if (savedTab && ["manage", "stats", "invite"].includes(savedTab)) {
+    if (savedTab && ["manage", "operation", "stats", "invite"].includes(savedTab)) {
       currentAdminTab = savedTab;
     }
     adminUnlocked = savedUnlocked;
@@ -709,6 +710,130 @@ function isSlotClosed(slotData) {
   if (currentGroups >= groupCap) return true;
 
   return false;
+}
+
+// 運営状況（受付開始/終了・案内終了/終了解除）
+function isReceptionOpenForDay(dayNumber, slotsMap = latestSlotsMap) {
+  const code = Number(dayNumber) === 2 ? "D2_RECEPTION" : "D1_RECEPTION";
+  const marker = slotsMap?.[code];
+  if (!marker || typeof marker !== "object") return false;
+  const raw =
+    marker.isReceptionOpen ??
+    marker.is_reception_open ??
+    marker.receptionOpen ??
+    marker.reception_open ??
+    marker.isGuiding ??
+    marker.is_guiding ??
+    0;
+  if (typeof raw === "boolean") return raw;
+  return Number(raw) === 1;
+}
+
+function isGuideEndedForDay(dayNumber, slotsMap = latestSlotsMap) {
+  const code = Number(dayNumber) === 2 ? "D2_ENDED" : "D1_ENDED";
+  const marker = slotsMap?.[code];
+  if (!marker || typeof marker !== "object") return false;
+  const raw =
+    marker.isEnded ??
+    marker.is_ended ??
+    marker.isGuiding ??
+    marker.is_guiding ??
+    0;
+  if (typeof raw === "boolean") return raw;
+  return Number(raw) === 1;
+}
+
+function renderOperationPanel(slotsMap = latestSlotsMap) {
+  for (const day of [1, 2]) {
+    const recOpen = isReceptionOpenForDay(day, slotsMap);
+    const guideEnded = isGuideEndedForDay(day, slotsMap);
+
+    const recBadge = document.getElementById(`badge-op-rec-d${day}`);
+    const recStartBtn = document.getElementById(`btn-rec-start-d${day}`);
+    const recEndBtn = document.getElementById(`btn-rec-end-d${day}`);
+
+    if (recBadge) {
+      recBadge.textContent = recOpen ? "受付中" : "終了";
+      recBadge.className = recOpen ? "guide-badge is-active" : "guide-badge is-ended";
+    }
+    if (recStartBtn) recStartBtn.disabled = operationBusy || recOpen;
+    if (recEndBtn) recEndBtn.disabled = operationBusy || !recOpen;
+
+    const guideBadge = document.getElementById(`badge-op-guide-d${day}`);
+    const guideStartBtn = document.getElementById(`btn-guide-start-d${day}`);
+    const guideEndBtn = document.getElementById(`btn-guide-end-d${day}`);
+
+    if (guideBadge) {
+      guideBadge.textContent = guideEnded ? "案内終了" : "案内中・未終了";
+      guideBadge.className = guideEnded ? "guide-badge is-ended" : "guide-badge is-active";
+    }
+    if (guideStartBtn) guideStartBtn.disabled = operationBusy || !guideEnded;
+    if (guideEndBtn) guideEndBtn.disabled = operationBusy || guideEnded;
+  }
+}
+
+async function refreshOperationState() {
+  const res = await apiGet("/api/admin/slots");
+  latestSlotsMap = res.slots || {};
+  renderOperationPanel(latestSlotsMap);
+}
+
+async function updateDayReception(dayNumber, receptionOpen) {
+  if (operationBusy) return;
+  operationBusy = true;
+  renderOperationPanel(latestSlotsMap);
+
+  const day = Number(dayNumber) === 2 ? 2 : 1;
+  try {
+    const res = await apiPost("/api/admin/operation/toggle", {
+      dayNumber: day,
+      receptionOpen: Boolean(receptionOpen),
+    });
+    if (res && res.slots) {
+      latestSlotsMap = res.slots;
+    } else {
+      const fresh = await apiGet("/api/admin/slots");
+      latestSlotsMap = fresh.slots || latestSlotsMap;
+    }
+    renderOperationPanel(latestSlotsMap);
+    playConfirmSound();
+    setBanner(
+      "ok",
+      `${day}日目の受付を${receptionOpen ? "開始" : "終了"}しました`
+    );
+  } finally {
+    operationBusy = false;
+    renderOperationPanel(latestSlotsMap);
+  }
+}
+
+async function updateDayGuideEnded(dayNumber, guideEnded) {
+  if (operationBusy) return;
+  operationBusy = true;
+  renderOperationPanel(latestSlotsMap);
+
+  const day = Number(dayNumber) === 2 ? 2 : 1;
+  try {
+    const res = await apiPost("/api/admin/operation/toggle", {
+      dayNumber: day,
+      guideEnded: Boolean(guideEnded),
+    });
+    if (res && res.slots) {
+      latestSlotsMap = res.slots;
+    } else {
+      const fresh = await apiGet("/api/admin/slots");
+      latestSlotsMap = fresh.slots || latestSlotsMap;
+    }
+    renderOperationPanel(latestSlotsMap);
+    playConfirmSound();
+    setBanner(
+      "ok",
+      `${day}日目の案内を${guideEnded ? "終了に設定" : "開始（終了解除）"}しました`
+    );
+  } finally {
+    operationBusy = false;
+    renderOperationPanel(latestSlotsMap);
+  }
 }
 
 function runScannerTransition(task) {
@@ -1212,7 +1337,15 @@ function switchAdminTab(tab) {
     pane.classList.add("hidden");
   });
 
-  if (tab === "stats") {
+  if (tab === "manage") {
+    document.getElementById("admin-tab-manage").classList.remove("hidden");
+  } else if (tab === "operation") {
+    document.getElementById("admin-tab-operation").classList.remove("hidden");
+    renderOperationPanel(latestSlotsMap);
+    refreshOperationState().catch((err) =>
+      showErrorBanner(err, "運営状況の取得に失敗しました。")
+    );
+  } else if (tab === "stats") {
     document.getElementById("admin-tab-stats").classList.remove("hidden");
     fetchAndRenderStatsOnce().catch((err) => showErrorBanner(err, "集計の取得に失敗しました。"));
   } else if (tab === "invite") {
@@ -1776,6 +1909,7 @@ async function fetchAndRenderSlotsOnce() {
   updateBulkSlotBar();
   const res = await apiGet("/api/admin/slots");
   latestSlotsMap = res.slots || {};
+  renderOperationPanel(latestSlotsMap);
   const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
   const pausedCode = findPausedGuidingSlotCode(latestSlotsMap);
 
@@ -2193,6 +2327,77 @@ window.addEventListener("keydown", (e) => {
 
 document.querySelectorAll(".role-btn").forEach((btn) => {
   btn.addEventListener("click", () => selectRole(btn.dataset.role));
+});
+
+// 運営状況タブ：受付・案内の開始/終了
+document.getElementById("btn-refresh-operation").addEventListener("click", () => {
+  refreshOperationState()
+    .then(() => setBanner("ok", "運営状況を更新しました"))
+    .catch((err) => showErrorBanner(err, "運営状況の更新に失敗しました。"));
+});
+
+document.getElementById("btn-rec-start-d1").addEventListener("click", async () => {
+  try {
+    await updateDayReception(1, true);
+  } catch (err) {
+    showErrorBanner(err, "1日目の受付開始に失敗しました。");
+  }
+});
+
+document.getElementById("btn-rec-end-d1").addEventListener("click", async () => {
+  try {
+    await updateDayReception(1, false);
+  } catch (err) {
+    showErrorBanner(err, "1日目の受付終了に失敗しました。");
+  }
+});
+
+document.getElementById("btn-guide-start-d1").addEventListener("click", async () => {
+  try {
+    await updateDayGuideEnded(1, false);
+  } catch (err) {
+    showErrorBanner(err, "1日目の案内開始（終了解除）に失敗しました。");
+  }
+});
+
+document.getElementById("btn-guide-end-d1").addEventListener("click", async () => {
+  try {
+    await updateDayGuideEnded(1, true);
+  } catch (err) {
+    showErrorBanner(err, "1日目の案内終了に失敗しました。");
+  }
+});
+
+document.getElementById("btn-rec-start-d2").addEventListener("click", async () => {
+  try {
+    await updateDayReception(2, true);
+  } catch (err) {
+    showErrorBanner(err, "2日目の受付開始に失敗しました。");
+  }
+});
+
+document.getElementById("btn-rec-end-d2").addEventListener("click", async () => {
+  try {
+    await updateDayReception(2, false);
+  } catch (err) {
+    showErrorBanner(err, "2日目の受付終了に失敗しました。");
+  }
+});
+
+document.getElementById("btn-guide-start-d2").addEventListener("click", async () => {
+  try {
+    await updateDayGuideEnded(2, false);
+  } catch (err) {
+    showErrorBanner(err, "2日目の案内開始（終了解除）に失敗しました。");
+  }
+});
+
+document.getElementById("btn-guide-end-d2").addEventListener("click", async () => {
+  try {
+    await updateDayGuideEnded(2, true);
+  } catch (err) {
+    showErrorBanner(err, "2日目の案内終了に失敗しました。");
+  }
 });
 
 document.getElementById("btn-clear-work").addEventListener("click", () => {

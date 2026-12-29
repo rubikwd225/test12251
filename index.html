@@ -136,10 +136,76 @@
       </div>
 
       <div id="admin-main-box" class="hidden">
-        <div class="mode-switch" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="mode-switch">
           <button class="mode-btn active" data-admin-tab="manage" type="button">管理</button>
+          <button class="mode-btn" data-admin-tab="operation" type="button">運営状況</button>
           <button class="mode-btn" data-admin-tab="stats" type="button">集計</button>
           <button class="mode-btn" data-admin-tab="invite" type="button">招待券</button>
+        </div>
+
+        <!-- 管理 -->
+        <div id="admin-tab-manage" class="admin-pane"></div>
+
+        <!-- 運営状況（受付・案内の開始/終了を日別・項目別に分離） -->
+        <div id="admin-tab-operation" class="admin-pane hidden">
+          <div class="row-between">
+            <span class="sec-label">運営状況</span>
+            <button id="btn-refresh-operation" class="btn-ghost btn-sm" type="button">更新</button>
+          </div>
+
+          <!-- 1日目 -->
+          <div class="op-day-section mt-sm">
+            <div class="op-day-heading">1日目</div>
+
+            <div class="op-row">
+              <div class="row-between">
+                <span class="op-label">受付</span>
+                <span id="badge-op-rec-d1" class="guide-badge">終了</span>
+              </div>
+              <div class="op-btn-pair mt-sm">
+                <button id="btn-rec-start-d1" class="btn-op-start" type="button">受付開始</button>
+                <button id="btn-rec-end-d1" class="btn-op-end" type="button">受付終了</button>
+              </div>
+            </div>
+
+            <div class="op-row">
+              <div class="row-between">
+                <span class="op-label">案内</span>
+                <span id="badge-op-guide-d1" class="guide-badge">案内中・未終了</span>
+              </div>
+              <div class="op-btn-pair mt-sm">
+                <button id="btn-guide-start-d1" class="btn-op-start" type="button">案内開始（終了解除）</button>
+                <button id="btn-guide-end-d1" class="btn-op-end" type="button">案内終了</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2日目 -->
+          <div class="op-day-section mt">
+            <div class="op-day-heading">2日目</div>
+
+            <div class="op-row">
+              <div class="row-between">
+                <span class="op-label">受付</span>
+                <span id="badge-op-rec-d2" class="guide-badge">終了</span>
+              </div>
+              <div class="op-btn-pair mt-sm">
+                <button id="btn-rec-start-d2" class="btn-op-start" type="button">受付開始</button>
+                <button id="btn-rec-end-d2" class="btn-op-end" type="button">受付終了</button>
+              </div>
+            </div>
+
+            <div class="op-row">
+              <div class="row-between">
+                <span class="op-label">案内</span>
+                <span id="badge-op-guide-d2" class="guide-badge">案内中・未終了</span>
+              </div>
+              <div class="op-btn-pair mt-sm">
+                <button id="btn-guide-start-d2" class="btn-op-start" type="button">案内開始（終了解除）</button>
+                <button id="btn-guide-end-d2" class="btn-op-end" type="button">案内終了</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 集計 -->
