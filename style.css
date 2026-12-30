@@ -779,3 +779,22 @@ button:not(:disabled):active {
 .mt-sm {
   margin-top: 8px;
 }
+
+/* 入場サイン（入場OK：緑文字 / 入場待機：灰色） */
+.entry-lamp {
+  display: block;
+  margin: 0 0 10px;
+  padding: 6px 0;
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.entry-lamp.is-go {
+  color: #22c55e;
+}
+
+.entry-lamp.is-wait {
+  color: #94a3b8;
+}

@@ -72,6 +72,24 @@ errorAudio.preload = "auto";
 
 const ALL_SOUNDS = [scanAudio, confirmAudio, errorAudio];
 
+function setEntryLampState(isOk) {
+  const lamp = document.getElementById("entry-go-lamp");
+  if (!lamp) return;
+  lamp.classList.toggle("is-go", Boolean(isOk));
+  lamp.classList.toggle("is-wait", !isOk);
+  lamp.textContent = isOk ? "入場OK" : "入場待機";
+}
+
+async function refreshEntryLampFromSlots() {
+  if (currentRole !== "entry") return;
+  try {
+    const res = await apiGet("/api/admin/slots");
+    latestSlotsMap = res.slots || latestSlotsMap;
+  } catch (_) {}
+  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
+  setEntryLampState(Boolean(activeCode));
+}
+
 function removeLegacyBannerElement() {
   const legacyBanner = document.getElementById("banner");
   if (legacyBanner && legacyBanner.parentNode) {
@@ -476,6 +494,9 @@ function restoreSessionState() {
         showSection("view-work");
         renderWorkPanel();
         updateScannerAndBottomPanels();
+        if (savedRole === "entry") {
+          refreshEntryLampFromSlots();
+        }
       }
       return true;
     }
@@ -782,7 +803,6 @@ function isSlotClosed(slotData, slotCode = "") {
   return false;
 }
 
-// 終了している時間枠かどうかの判定（案内終了枠 または 当日の案内終了済み）
 function isSlotFinishedForReception(slotCode, slotsMap = latestSlotsMap) {
   if (!slotCode) return false;
   const dayMatch = typeof slotCode === "string" && slotCode.match(/^D([12])_/);
@@ -796,7 +816,6 @@ function isSlotFinishedForReception(slotCode, slotsMap = latestSlotsMap) {
   return phase.label === "案内終了";
 }
 
-// 運営状況（受付開始・終了 / 案内開始・終了）
 function isReceptionOpenForDay(dayNumber, slotsMap = latestSlotsMap) {
   const code = Number(dayNumber) === 2 ? "D2_RECEPTION" : "D1_RECEPTION";
   const marker = slotsMap?.[code];
@@ -1115,6 +1134,7 @@ function shouldShowAdminManageCamera() {
 
 async function updateScannerAndBottomPanels() {
   const sec = document.getElementById("scanner-section");
+  const entryLamp = document.getElementById("entry-go-lamp");
   const adminQrPanel = document.getElementById("admin-qr-panel");
   const adminQrManage = document.getElementById("admin-qr-manage");
   const adminQrInvite = document.getElementById("admin-qr-invite");
@@ -1130,6 +1150,10 @@ async function updateScannerAndBottomPanels() {
         currentAdminTab === "invite"));
 
   cameraWanted = needCam;
+
+  if (entryLamp) {
+    entryLamp.classList.toggle("hidden", currentRole !== "entry");
+  }
 
   if (needCam) {
     sec.classList.remove("hidden");
@@ -1379,6 +1403,7 @@ async function showRoleMenu() {
 
   document.getElementById("btn-back-role").classList.add("hidden");
   document.getElementById("scanner-section").classList.add("hidden");
+  document.getElementById("entry-go-lamp")?.classList.add("hidden");
   document.getElementById("admin-qr-panel").classList.add("hidden");
   showSection("view-role");
 }
@@ -1407,6 +1432,9 @@ function selectRole(role) {
     showSection("view-work");
     renderWorkPanel();
     updateScannerAndBottomPanels();
+    if (role === "entry") {
+      refreshEntryLampFromSlots();
+    }
   }
 }
 
@@ -1667,7 +1695,9 @@ async function commitReception() {
 async function getCurrentGuidingSlotCodeFromApi() {
   const res = await apiGet("/api/admin/slots");
   latestSlotsMap = res.slots || latestSlotsMap;
-  return findActiveGuidingSlotCode(latestSlotsMap);
+  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
+  setEntryLampState(Boolean(activeCode));
+  return activeCode;
 }
 
 // 案内中の時間枠と完全一致のみ許可する判定
