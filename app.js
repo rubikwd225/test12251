@@ -1,3 +1,9 @@
+import { db } from "./firebase.js";
+import {
+  doc,
+  onSnapshot,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
 const API_BASE = "https://festival-ticket-api.shu-wd0225.workers.dev";
 
 const QR_SECRET = "HSFS2027_QR_SECRET_KEY";
@@ -60,6 +66,7 @@ let inviteSlotCode = "D3_DAY3";
 
 let activeToastTimer = null;
 let activeToastRemoveTimer = null;
+let unsubscribeEntrySignal = null;
 
 const scanAudio = new Audio("./scansound.mp3");
 scanAudio.preload = "auto";
@@ -72,6 +79,11 @@ errorAudio.preload = "auto";
 
 const ALL_SOUNDS = [scanAudio, confirmAudio, errorAudio];
 
+function isEntrySignalGo(data) {
+  if (!data || typeof data !== "object") return false;
+  return data.state === "go" || data.isGo === true;
+}
+
 function setEntryLampState(isOk) {
   const lamp = document.getElementById("entry-go-lamp");
   if (!lamp) return;
@@ -80,14 +92,38 @@ function setEntryLampState(isOk) {
   lamp.textContent = isOk ? "入場OK" : "入場待機";
 }
 
+function stopEntrySignalListener() {
+  if (typeof unsubscribeEntrySignal === "function") {
+    unsubscribeEntrySignal();
+    unsubscribeEntrySignal = null;
+  }
+}
+
+function startEntrySignalListener() {
+  stopEntrySignalListener();
+  if (currentRole !== "entry") return;
+
+  setEntryLampState(false);
+  const signalRef = doc(db, "operations", "entry_signal");
+  unsubscribeEntrySignal = onSnapshot(
+    signalRef,
+    (snap) => {
+      if (currentRole !== "entry") return;
+      const isGo = snap.exists() ? isEntrySignalGo(snap.data()) : false;
+      setEntryLampState(isGo);
+    },
+    (err) => {
+      console.error("entry_signal 監視エラー:", err);
+      if (currentRole === "entry") {
+        setEntryLampState(false);
+      }
+    }
+  );
+}
+
 async function refreshEntryLampFromSlots() {
   if (currentRole !== "entry") return;
-  try {
-    const res = await apiGet("/api/admin/slots");
-    latestSlotsMap = res.slots || latestSlotsMap;
-  } catch (_) {}
-  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
-  setEntryLampState(Boolean(activeCode));
+  startEntrySignalListener();
 }
 
 function removeLegacyBannerElement() {
@@ -481,10 +517,12 @@ function restoreSessionState() {
       document.getElementById("btn-back-role").classList.remove("hidden");
 
       if (savedRole === "admin") {
+        stopEntrySignalListener();
         showSection("view-admin");
         syncAdminLockView();
         if (adminUnlocked) switchAdminTab(currentAdminTab);
       } else if (savedRole === "guide_control") {
+        stopEntrySignalListener();
         showSection("view-guide");
         syncSlotDayViewButtons();
         updateAdvanceGuidingButton();
@@ -496,11 +534,14 @@ function restoreSessionState() {
         updateScannerAndBottomPanels();
         if (savedRole === "entry") {
           refreshEntryLampFromSlots();
+        } else {
+          stopEntrySignalListener();
         }
       }
       return true;
     }
   } catch (_) {}
+  stopEntrySignalListener();
   return false;
 }
 
@@ -1178,6 +1219,7 @@ async function updateScannerAndBottomPanels() {
 }
 
 function stopAllListeners() {
+  stopEntrySignalListener();
   releaseSubscriptions();
 }
 
@@ -1395,6 +1437,7 @@ function handleKeypadBackspace() {
 
 async function showRoleMenu() {
   currentRole = null;
+  stopEntrySignalListener();
   saveSessionState();
   await releaseScannerMemory();
   stopAllListeners();
@@ -1695,9 +1738,7 @@ async function commitReception() {
 async function getCurrentGuidingSlotCodeFromApi() {
   const res = await apiGet("/api/admin/slots");
   latestSlotsMap = res.slots || latestSlotsMap;
-  const activeCode = findActiveGuidingSlotCode(latestSlotsMap);
-  setEntryLampState(Boolean(activeCode));
-  return activeCode;
+  return findActiveGuidingSlotCode(latestSlotsMap);
 }
 
 // 案内中の時間枠と完全一致のみ許可する判定
