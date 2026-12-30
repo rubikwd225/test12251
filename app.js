@@ -15,6 +15,7 @@ const STORAGE_KEYS = {
   adminUnlocked: "tm_admin_unlocked",
   adminEverEntered: "tm_admin_ever_entered",
   guidePausedSlot: "tm_guide_paused_slot",
+  guideDayView: "tm_guide_day_view",
 };
 
 let currentRole = null;
@@ -380,6 +381,13 @@ function lockViewportZoom() {
   } catch (_) {}
 }
 
+function syncSlotDayViewButtons() {
+  const d1Btn = document.getElementById("btn-slot-d1");
+  const d2Btn = document.getElementById("btn-slot-d2");
+  if (d1Btn) d1Btn.classList.toggle("active", slotDayView === "day1");
+  if (d2Btn) d2Btn.classList.toggle("active", slotDayView === "day2");
+}
+
 function saveSessionState() {
   try {
     const safeRole =
@@ -390,11 +398,13 @@ function saveSessionState() {
       ? currentAdminTab
       : "manage";
     const safeUnlocked = adminUnlocked ? "1" : "0";
+    const safeDayView = slotDayView === "day2" ? "day2" : "day1";
 
     if (safeRole) sessionStorage.setItem(STORAGE_KEYS.role, safeRole);
     else sessionStorage.removeItem(STORAGE_KEYS.role);
     sessionStorage.setItem(STORAGE_KEYS.adminTab, safeTab);
     sessionStorage.setItem(STORAGE_KEYS.adminUnlocked, safeUnlocked);
+    sessionStorage.setItem(STORAGE_KEYS.guideDayView, safeDayView);
     if (pausedGuidingSlotCode) {
       sessionStorage.setItem(STORAGE_KEYS.guidePausedSlot, pausedGuidingSlotCode);
     } else {
@@ -436,12 +446,17 @@ function restoreSessionState() {
     const savedTab = sessionStorage.getItem(STORAGE_KEYS.adminTab);
     const savedUnlocked = sessionStorage.getItem(STORAGE_KEYS.adminUnlocked) === "1";
     const savedPaused = sessionStorage.getItem(STORAGE_KEYS.guidePausedSlot);
+    const savedDayView = sessionStorage.getItem(STORAGE_KEYS.guideDayView);
 
     if (savedTab && ["manage", "operation", "stats", "invite"].includes(savedTab)) {
       currentAdminTab = savedTab;
     }
     adminUnlocked = savedUnlocked;
     pausedGuidingSlotCode = savedPaused || null;
+    if (savedDayView === "day1" || savedDayView === "day2") {
+      slotDayView = savedDayView;
+    }
+    syncSlotDayViewButtons();
 
     if (savedRole && ["reception", "entry", "guide_control", "reentry", "admin"].includes(savedRole)) {
       currentRole = savedRole;
@@ -453,6 +468,7 @@ function restoreSessionState() {
         if (adminUnlocked) switchAdminTab(currentAdminTab);
       } else if (savedRole === "guide_control") {
         showSection("view-guide");
+        syncSlotDayViewButtons();
         updateAdvanceGuidingButton();
         fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
         updateScannerAndBottomPanels();
@@ -1383,6 +1399,7 @@ function selectRole(role) {
     if (adminUnlocked) switchAdminTab(currentAdminTab);
   } else if (role === "guide_control") {
     showSection("view-guide");
+    syncSlotDayViewButtons();
     updateAdvanceGuidingButton();
     fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
     updateScannerAndBottomPanels();
@@ -2565,16 +2582,16 @@ document.getElementById("btn-cancel-manage").addEventListener("click", () => {
 
 document.getElementById("btn-slot-d1").addEventListener("click", () => {
   slotDayView = "day1";
-  document.getElementById("btn-slot-d1").classList.add("active");
-  document.getElementById("btn-slot-d2").classList.remove("active");
+  syncSlotDayViewButtons();
+  saveSessionState();
   updateAdvanceGuidingButton();
   fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
 });
 
 document.getElementById("btn-slot-d2").addEventListener("click", () => {
   slotDayView = "day2";
-  document.getElementById("btn-slot-d2").classList.add("active");
-  document.getElementById("btn-slot-d1").classList.remove("active");
+  syncSlotDayViewButtons();
+  saveSessionState();
   updateAdvanceGuidingButton();
   fetchAndRenderSlotsOnce().catch((err) => showErrorBanner(err, "時間枠の取得に失敗しました。"));
 });
